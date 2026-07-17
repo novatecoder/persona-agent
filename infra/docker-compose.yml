@@ -1,0 +1,38 @@
+services:
+  vllm:
+    image: vllm/vllm-openai:v0.13.0
+    container_name: persona-vllm
+    ports:
+      - "8000:8000"
+    volumes:
+      - ~/.cache/huggingface:/root/.cache/huggingface
+    ipc: host
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    command:
+      - --model
+      - LGAI-EXAONE/EXAONE-3.5-7.8B-Instruct-AWQ
+      - --revision
+      - f2699f35d5b4ba511ab93826c22bd07370296b5c
+      - --served-model-name
+      - exaone-3.5-7.8b-awq
+      - --quantization
+      - awq_marlin
+      - --max-model-len
+      - "8192"
+      - --gpu-memory-utilization
+      - "0.80"
+      - --enforce-eager
+      - --trust-remote-code
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/v1/models || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
+    restart: unless-stopped
