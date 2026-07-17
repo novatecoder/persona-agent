@@ -1,0 +1,11 @@
+[project]
+name = "persona-agent"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "flagembedding>=1.4.0",
+    "sqlite-vec>=0.1.9",
+]

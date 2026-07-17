@@ -33,4 +33,11 @@ curl -fsS http://localhost:8000/v1/models          # 헬스체크
 
 ## 진행 상태
 
-- P0 회로 검증 — 진행 중
+- 회로 검증(vLLM+EXAONE 한국어 chat · pi RPC 1왕복 · Aider ask 폴백 · sqlite-vec+BGE-M3+FTS5 · 캐릭터→pi E2E) — 완료 (2026-07-18)
+- 다음: 코어 루프 (LangGraph state·라우팅·대화 노드)
+
+## 운영 메모
+
+- 임베더(BGE-M3)는 CPU 전담 — vLLM이 GPU를 상시 점유(12GB 중 ~9.6GB)해 GPU 동시 적재 시 OOM
+- Aider 폴백은 `--chat-mode ask` 고정 — 7.8B 모델이 edit 포맷 미준수
+- pi 설정: `ln -sf $(pwd)/pi-config/models.json ~/.pi/agent/models.json`
