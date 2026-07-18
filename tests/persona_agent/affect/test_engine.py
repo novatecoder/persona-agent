@@ -6,7 +6,7 @@ from persona_agent.affect.deltas import EventType
 from persona_agent.affect.engine import (
     BASELINE_AROUSAL,
     BASELINE_VALENCE,
-    EMOTION_HALF_LIFE_S,
+    EMOTION_VALENCE_HALF_LIFE_S,
     MAX_EMOTION,
     update,
 )
@@ -33,10 +33,28 @@ def test_decay_converges_toward_baseline_with_large_dt():
         emotion=EmotionState(vad=VADState(valence=0.8, arousal=0.5, dominance=0.3))
     )
 
-    result = update(affect, EventType.NEUTRAL, dt=EMOTION_HALF_LIFE_S * 20, clock=lambda: 0.0)
+    result = update(
+        affect, EventType.NEUTRAL, dt=EMOTION_VALENCE_HALF_LIFE_S * 20, clock=lambda: 0.0
+    )
 
     assert result.emotion.vad.valence == pytest.approx(BASELINE_VALENCE, abs=1e-3)
     assert result.emotion.vad.arousal == pytest.approx(BASELINE_AROUSAL, abs=1e-3)
+
+
+def test_arousal_decays_faster_than_valence():
+    """부정 감정 후 동일 dt에서 arousal이 valence보다 baseline에 더 가까워진다.
+
+    화(높은 arousal)는 빨리 식고 서운함(낮은 valence)은 오래 남는다 — 삐짐 궤적의 근거.
+    """
+    affect = AffectState(
+        emotion=EmotionState(vad=VADState(valence=-0.8, arousal=0.8, dominance=0.0))
+    )
+
+    result = update(affect, EventType.NEUTRAL, dt=90.0, clock=lambda: 0.0)
+
+    # arousal은 baseline(0)에 크게 근접, valence는 여전히 뚜렷한 음수로 남는다.
+    assert result.emotion.vad.arousal < 0.3
+    assert result.emotion.vad.valence < -0.3
 
 
 def test_zero_dt_applies_delta_without_decay():

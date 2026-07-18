@@ -32,3 +32,16 @@ def test_negative_valence_negative_arousal_is_subdued_tone():
     """valence·arousal 모두 음이면 가라앉은 톤을 반환한다."""
     result = tone.map(_affect_with(valence=-0.5, arousal=-0.5))
     assert "가라앉고" in result
+
+
+def test_near_neutral_valence_is_not_edgy():
+    """거의 중립인 valence(완충대 안)는 예민한 톤이 아니라 평온한 톤을 반환한다."""
+    result = tone.map(_affect_with(valence=-0.1, arousal=0.1))
+    assert "예민함" not in result
+    assert "평온하고" in result
+
+
+def test_negative_valence_low_arousal_is_sulky_tone():
+    """valence는 음성이나 arousal이 식었으면 삐진(가라앉은) 톤을 반환한다."""
+    result = tone.map(_affect_with(valence=-0.5, arousal=0.1))
+    assert "가라앉고" in result
