@@ -5,7 +5,8 @@ import logging
 
 from persona_agent.config import load_settings
 from persona_agent.graph import build_graph
-from persona_agent.state import AffectState, Message, PersonaState, TurnState
+from persona_agent.persona import store as persona_store
+from persona_agent.state import AffectState, Message, TurnState
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +25,9 @@ async def main() -> None:
     settings = load_settings()
     graph = build_graph(settings)
 
-    persona = PersonaState()
+    # 시작 시 저장된 페르소나를 로드한다(persona.md 없으면 무명·중립 디폴트).
+    # 재기동 후에도 정체성이 유지되는 지점.
+    persona = persona_store.load(settings.wiki_dir)
     affect = AffectState()
     messages: list[Message] = []
 
@@ -55,7 +58,11 @@ async def main() -> None:
             continue
 
         turn_state = _to_turn_state(result)
+        # 대화 히스토리와 함께 persona·affect도 다음 턴으로 이월한다 — 감정 연속성(감쇠·누적)과
+        # 세션 내 페르소나 갱신(정체성 단언 반영)이 다음 턴에 반영되게 한다.
         messages = turn_state.messages
+        persona = turn_state.persona
+        affect = turn_state.affect
         print(turn_state.response)
 
 

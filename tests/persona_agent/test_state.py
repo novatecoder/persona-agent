@@ -10,6 +10,24 @@ def test_persona_state_default_values():
     assert persona.tone_directive == "중립적이고 담백한 말투로 답한다."
 
 
+def test_persona_state_default_identity_fields_are_empty():
+    """P5 확장 필드(occupation·honorific)가 온보딩 전 빈 값 디폴트인지 검증한다."""
+    persona = PersonaState()
+    assert persona.occupation == ""
+    assert persona.honorific == ""
+    assert persona.speech_style == "중립적이고 담백한 말투"
+
+
+def test_persona_state_ocean_default_is_seed_neutral():
+    """PersonaState.ocean 디폴트가 전부 시드 중립값 0.5인지 검증한다."""
+    persona = PersonaState()
+    assert persona.ocean.openness == 0.5
+    assert persona.ocean.conscientiousness == 0.5
+    assert persona.ocean.extraversion == 0.5
+    assert persona.ocean.agreeableness == 0.5
+    assert persona.ocean.neuroticism == 0.5
+
+
 def test_affect_state_default_tone_hint_is_empty():
     """AffectState 기본 tone_hint가 빈 문자열인지 검증한다."""
     affect = AffectState()
@@ -32,8 +50,8 @@ def test_turn_state_defaults():
 
 
 def test_turn_state_accepts_route_literal_values():
-    """route 필드가 chat/retrieve/delegate 세 리터럴만 허용하는지 확인한다."""
-    for route in ("chat", "retrieve", "delegate"):
+    """route 필드가 chat/retrieve/delegate/task/persona 다섯 리터럴을 허용하는지 확인한다."""
+    for route in ("chat", "retrieve", "delegate", "task", "persona"):
         state = TurnState(user_input="x", route=route)
         assert state.route == route
 

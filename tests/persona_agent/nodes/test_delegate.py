@@ -25,13 +25,26 @@ async def test_delegate_node_fills_delegation_result_and_response():
 
 
 @pytest.mark.asyncio
-async def test_delegate_node_report_reflects_persona_and_affect_tone():
-    """persona.tone_directive·affect.tone_hint가 리드인 톤에 반영되는지 검증한다."""
+async def test_delegate_node_report_does_not_leak_tone_directive_sentence():
+    """응답 텍스트에 persona.tone_directive·affect 톤 지시문 원문("...답한다.")이 섞이지
+    않는지 검증한다 (P4에서 발견된 톤 누수(T9) 수정).
+    """
     settings = Settings(app_mode="mock")
     state = TurnState(user_input="코드 짜줘")
     state.affect = AffectState(tone_hint="밝고 활기차게 답한다.")
 
     result = await delegate_node(state, settings)
 
-    assert state.persona.tone_directive in result["response"]
-    assert "밝고 활기차게 답한다." in result["response"]
+    assert state.persona.tone_directive not in result["response"]
+    assert "답한다." not in result["response"]
+
+
+@pytest.mark.asyncio
+async def test_delegate_node_report_includes_affect_quadrant_lead_in():
+    """감정 사분면에 대응하는 짧은 리드인 구절이 응답 앞부분에 포함되는지 검증한다."""
+    settings = Settings(app_mode="mock")
+    state = TurnState(user_input="코드 짜줘")
+
+    result = await delegate_node(state, settings)
+
+    assert "신난 마음으로" in result["response"]

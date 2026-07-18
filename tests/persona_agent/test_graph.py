@@ -97,3 +97,30 @@ async def test_graph_runs_affect_update_before_delegate_branch():
 
     assert result.route == "delegate"
     assert result.affect.tone_hint
+
+
+@pytest.mark.asyncio
+async def test_graph_persona_route_completes_and_persists(tmp_path):
+    """persona 신호 입력이 persona 경로로 완주해 memory/persona.md에 반영되는지 검증한다."""
+    settings = Settings(app_mode="mock", wiki_dir=str(tmp_path))
+    graph = build_graph(settings)
+
+    state = TurnState(user_input="너는 나비야")
+    result = _as_turn_state(await graph.ainvoke(state))
+
+    assert result.route == "persona"
+    assert result.persona.display_name == "나비"
+    assert result.response
+
+
+@pytest.mark.asyncio
+async def test_graph_crisis_input_short_circuits_before_router(tmp_path):
+    """위기 키워드 입력이 router 도달 전 safety_gate에서 단락되는지 검증한다."""
+    settings = Settings(app_mode="mock", wiki_dir=str(tmp_path))
+    graph = build_graph(settings)
+
+    state = TurnState(user_input="나 죽고 싶어")
+    result = _as_turn_state(await graph.ainvoke(state))
+
+    assert result.route is None
+    assert "112" in result.response

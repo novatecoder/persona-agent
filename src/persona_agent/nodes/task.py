@@ -1,4 +1,4 @@
-"""task 노드 — 의도 파싱 → task CRUD → 페르소나·감정 톤 응답 구성.
+"""task 노드 — 의도 파싱 → task CRUD → 페르소나·감정 리드인 응답 구성.
 
 파일·로컬 git만 다루고 LLM·pi를 호출하지 않으므로 APP_MODE 무관하게 항상
 결정론적으로 완주한다. 기억(memory/) 네임스페이스는 건드리지 않는다(네임스페이스 격리).
@@ -9,13 +9,22 @@ from persona_agent.state import Message, TurnState
 from persona_agent.tasks import intent as task_intent
 from persona_agent.tasks import store as task_store
 
+# VA(valence-arousal) 사분면 → 짧은 페르소나 리드인 구절. chat 노드의 system 프롬프트
+# 톤 지시문("...답한다.")과 달리, 사용자에게 그대로 노출되는 짧은 구절만 쓴다(P4에서
+# 발견된 톤 누수 수정 — 지시문 원문 문장이 응답에 섞이지 않게 한다).
+_QUADRANT_LEAD_IN: dict[tuple[bool, bool], str] = {
+    (True, True): "신난 마음으로 알려드릴게요,",
+    (True, False): "차분히 다정하게 말씀드릴게요,",
+    (False, True): "조심스럽지만 솔직하게 말씀드릴게요,",
+    (False, False): "담담히 전해드릴게요,",
+}
 
-def _tone_prefix(state: TurnState) -> str:
-    """`persona.tone_directive` + `affect.tone_hint`를 chat_node와 같은 순서로 합성한다."""
-    tone = state.persona.tone_directive
-    if state.affect.tone_hint:
-        tone = f"{tone} {state.affect.tone_hint}"
-    return tone
+
+def _lead_in(state: TurnState) -> str:
+    """`affect.emotion.vad`의 VA 사분면에 대응하는 짧은 리드인 구절을 반환한다."""
+    valence_positive = state.affect.emotion.vad.valence >= 0
+    arousal_positive = state.affect.emotion.vad.arousal >= 0
+    return _QUADRANT_LEAD_IN[(valence_positive, arousal_positive)]
 
 
 def _format_task_line(doc: task_store.TaskDocument) -> str:
@@ -72,8 +81,8 @@ async def task_node(state: TurnState, settings: Settings) -> dict:
     else:
         body = _handle_list(settings)
 
-    tone = _tone_prefix(state)
-    response = f"{tone} {body}".strip() if tone else body
+    lead_in = _lead_in(state)
+    response = f"{lead_in} {body}".strip() if lead_in else body
 
     user_message = Message(role="user", content=state.user_input)
     assistant_message = Message(role="assistant", content=response)

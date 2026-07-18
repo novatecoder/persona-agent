@@ -17,19 +17,6 @@ class Message(BaseModel):
     content: str = Field(description="메시지 본문")
 
 
-class PersonaState(BaseModel):
-    """페르소나 상태 스텁.
-
-    온보딩·진화 전 중립 디폴트만 담는다. OCEAN 등 기질 필드는 이후 단계에서 추가한다(YAGNI).
-    """
-
-    display_name: str = Field(default="", description="페르소나 표시 이름 (온보딩 전 무명 디폴트)")
-    tone_directive: str = Field(
-        default="중립적이고 담백한 말투로 답한다.",
-        description="대화 노드가 system 메시지에 주입할 톤 지시문",
-    )
-
-
 class OceanTrait(BaseModel):
     """OCEAN 성격 특성 (시드 고정).
 
@@ -42,6 +29,31 @@ class OceanTrait(BaseModel):
     extraversion: float = Field(default=0.5, description="외향성 [0,1]")
     agreeableness: float = Field(default=0.5, description="우호성 [0,1]")
     neuroticism: float = Field(default=0.5, description="신경성 [0,1]")
+
+
+class PersonaState(BaseModel):
+    """페르소나 상태 — 대화로 진화하는 정체성 사실 + 시드 고정 OCEAN.
+
+    정체성 사실(display_name·occupation·honorific·speech_style)은 사용자의 직접 단언으로만
+    갱신되고(AI 추론 반영 없음), 온보딩 전에는 무명·중립 디폴트를 유지한다. `tone_directive`는
+    `speech_style`에서 파생되는 값이라 `persona.store`가 갱신 시 함께 재계산한다.
+    """
+
+    display_name: str = Field(default="", description="페르소나 표시 이름 (온보딩 전 무명 디폴트)")
+    occupation: str = Field(default="", description="페르소나 직업 (온보딩 전 빈 값)")
+    honorific: str = Field(
+        default="", description="페르소나가 사용자를 부르는 호칭 (온보딩 전 빈 값)"
+    )
+    speech_style: str = Field(
+        default="중립적이고 담백한 말투", description="페르소나 말투 서술 (사람이 읽는 정본)"
+    )
+    ocean: OceanTrait = Field(
+        default_factory=OceanTrait, description="OCEAN 성격 특성 (시드 고정, 명시 요청 시만 조정)"
+    )
+    tone_directive: str = Field(
+        default="중립적이고 담백한 말투로 답한다.",
+        description="대화 노드가 system 메시지에 주입할 톤 지시문 (speech_style에서 파생)",
+    )
 
 
 class VADState(BaseModel):
@@ -91,7 +103,7 @@ class TurnState(BaseModel):
 
     user_input: str = Field(description="이번 턴 사용자 입력")
     messages: list[Message] = Field(default_factory=list, description="대화 히스토리 누적")
-    route: Literal["chat", "retrieve", "delegate", "task"] | None = Field(
+    route: Literal["chat", "retrieve", "delegate", "task", "persona"] | None = Field(
         default=None, description="라우터가 판정한 처리 경로"
     )
     route_confidence: float = Field(default=0.0, description="rule 라우터 신뢰도 [0,1]")

@@ -74,6 +74,25 @@ async def test_task_complete_signal_routes_to_task():
 
 
 @pytest.mark.asyncio
+async def test_persona_directive_signal_routes_to_persona_with_rule_source():
+    """정체성 단언 신호("너는 X야")가 있으면 route=persona, source=rule로 판정한다."""
+    settings = Settings(app_mode="mock")
+    route, confidence, source = await classify("너는 나비야", settings)
+    assert route == "persona"
+    assert source == "rule"
+    assert confidence >= settings.route_confidence_threshold
+
+
+@pytest.mark.asyncio
+async def test_ocean_directive_signal_routes_to_persona():
+    """OCEAN 조정 명시 요청("좀 더 활발하게")도 route=persona로 판정한다."""
+    settings = Settings(app_mode="mock")
+    route, confidence, source = await classify("좀 더 활발하게 해줘", settings)
+    assert route == "persona"
+    assert source == "rule"
+
+
+@pytest.mark.asyncio
 async def test_route_confidence_threshold_is_configurable():
     """임계값을 낮추면 애매한 케이스도 rule로 확정되는지 확인한다."""
     settings = Settings(app_mode="mock", route_confidence_threshold=0.1)

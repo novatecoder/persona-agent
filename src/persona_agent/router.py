@@ -9,12 +9,13 @@ from typing import Literal
 
 from persona_agent.config import Settings
 from persona_agent.llm import LlmCallError, chat
+from persona_agent.persona.directive import parse as parse_persona_directive
 from persona_agent.state import Message
 from persona_agent.tasks.intent import TASK_SIGNAL_KEYWORDS
 
 logger = logging.getLogger(__name__)
 
-Route = Literal["chat", "retrieve", "delegate", "task"]
+Route = Literal["chat", "retrieve", "delegate", "task", "persona"]
 RouteSource = Literal["rule", "llm"]
 
 # 위임(코딩/구현) 신호 키워드 — 명령형 + 코딩 명사
@@ -42,7 +43,7 @@ RETRIEVE_KEYWORDS = (
 # task(할일/일정) 신호 키워드 — tasks.intent의 add/list/complete 키워드 정본 재사용
 TASK_KEYWORDS = TASK_SIGNAL_KEYWORDS
 
-_LABELS: tuple[Route, ...] = ("chat", "retrieve", "delegate", "task")
+_LABELS: tuple[Route, ...] = ("chat", "retrieve", "delegate", "task", "persona")
 
 
 def _count_matches(user_input: str, keywords: tuple[str, ...]) -> int:
@@ -56,12 +57,16 @@ def _rule_classify(user_input: str) -> tuple[Route, float]:
     한 분기 신호만 매칭되면 확신 높은 rule 판정, 여러 분기가 동시 매칭되면
     애매하므로 낮은 신뢰도(폴백 유도), 신호가 전혀 없으면 chat 디폴트로 높은
     신뢰도를 준다. 여러 분기 동시 매칭 시 대표 route는 delegate > retrieve > task
-    우선순위로 고른다(기존 delegate 우선 관례를 유지, task는 최하위 신규 분기).
+    > persona 우선순위로 고른다(기존 delegate 우선 관례를 유지, persona는 최하위
+    신규 분기). persona 신호는 자체 키워드 목록 대신 `persona.directive.parse`
+    감지 여부를 그대로 쓴다 — 라우팅 신호와 단언 파싱 정본이 어긋나는 버그를 방지한다
+    (task의 `TASK_SIGNAL_KEYWORDS` 공유 관례와 동일한 이유).
     """
     hit_counts = {
         "delegate": _count_matches(user_input, DELEGATE_KEYWORDS),
         "retrieve": _count_matches(user_input, RETRIEVE_KEYWORDS),
         "task": _count_matches(user_input, TASK_KEYWORDS),
+        "persona": 1 if parse_persona_directive(user_input) is not None else 0,
     }
     active = {route: hits for route, hits in hit_counts.items() if hits > 0}
 
@@ -70,7 +75,7 @@ def _rule_classify(user_input: str) -> tuple[Route, float]:
         return route, min(1.0, 0.5 + 0.25 * hits)  # type: ignore[return-value]
     if len(active) > 1:
         # 여러 분기 신호 동시 매칭 — 애매하므로 낮은 신뢰도로 LLM 폴백 유도
-        for candidate in ("delegate", "retrieve", "task"):
+        for candidate in ("delegate", "retrieve", "task", "persona"):
             if candidate in active:
                 return candidate, 0.3  # type: ignore[return-value]
     return "chat", 1.0
@@ -79,8 +84,8 @@ def _rule_classify(user_input: str) -> tuple[Route, float]:
 async def _llm_classify_fallback(user_input: str, settings: Settings) -> Route:
     """경량 LLM 분류 폴백 — 레이블 1개만 반환하는 최소 프롬프트."""
     prompt = (
-        "다음 사용자 발화를 chat, retrieve, delegate, task 중 하나의 레이블로만 분류해서 "
-        "레이블 단어 하나만 답하세요. 다른 텍스트는 출력하지 마세요.\n"
+        "다음 사용자 발화를 chat, retrieve, delegate, task, persona 중 하나의 레이블로만 "
+        "분류해서 레이블 단어 하나만 답하세요. 다른 텍스트는 출력하지 마세요.\n"
         f"발화: {user_input}"
     )
     messages = [Message(role="user", content=prompt)]

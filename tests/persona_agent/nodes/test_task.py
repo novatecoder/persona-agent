@@ -78,11 +78,16 @@ async def test_task_node_complete_ambiguous_target_asks_list(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_task_node_response_reflects_persona_tone_directive(tmp_path):
-    """응답 텍스트가 persona.tone_directive를 반영하는지 확인한다."""
+async def test_task_node_response_does_not_leak_tone_directive_sentence(tmp_path):
+    """응답 텍스트에 persona.tone_directive 지시문 원문("...답한다.")이 섞이지 않는지 확인한다.
+
+    P4에서 발견된 톤 누수(T9) 수정 검증 — task 노드는 지시문 문장 대신 짧은 감정
+    리드인 구절만 붙인다.
+    """
     settings = _settings(tmp_path)
     state = TurnState(user_input="할일 목록 보여줘")
 
     result = await task_node(state, settings)
 
-    assert state.persona.tone_directive in result["response"]
+    assert state.persona.tone_directive not in result["response"]
+    assert "답한다." not in result["response"]
