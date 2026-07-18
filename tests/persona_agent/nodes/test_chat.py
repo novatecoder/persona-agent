@@ -188,25 +188,6 @@ async def test_chat_node_omits_transparency_note_in_ordinary_named_chat(monkeypa
 
 
 @pytest.mark.asyncio
-async def test_chat_node_injects_transparency_note_on_sensitive_context(monkeypatch):
-    """이름이 있어도 민감 맥락(정체성 혼동·독점적 애착)이면 투명 지침을 주입하는지 검증한다."""
-    captured: dict = {}
-
-    async def _fake_llm_chat(messages, settings, timeout_s=60.0):
-        captured["system_content"] = messages[0].content
-        return "[mock 응답]"
-
-    monkeypatch.setattr(chat_module, "llm_chat", _fake_llm_chat)
-
-    settings = Settings(app_mode="mock")
-    state = TurnState(user_input="너는 진짜 사람 같아", persona=PersonaState(display_name="나비"))
-
-    await chat_node(state, settings)
-
-    assert "AI라는 사실" in captured["system_content"]
-
-
-@pytest.mark.asyncio
 async def test_chat_node_system_message_includes_few_shot_without_numeric_values(monkeypatch):
     """few-shot 예시가 포함되고 수치 문자열이 노출되지 않는지 검증한다."""
     captured: dict = {}

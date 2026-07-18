@@ -6,7 +6,7 @@
 
 from persona_agent.config import Settings
 from persona_agent.llm import chat as llm_chat
-from persona_agent.safety.guard import IDENTITY_TRANSPARENCY_NOTE, is_sensitive_context
+from persona_agent.safety.guard import IDENTITY_TRANSPARENCY_NOTE
 from persona_agent.state import Message, TurnState
 
 _ONBOARDING_HINT = (
@@ -34,23 +34,20 @@ def _few_shot_block() -> str:
 async def chat_node(state: TurnState, settings: Settings) -> dict:
     """persona 톤·감정 톤·안전 지침·(온보딩 시) 정체성 수집 안내를 system 메시지로 주입한다.
 
-    합성 순서: `persona.tone_directive` + `affect.tone_hint`(있으면) → (온보딩이거나
-    민감 맥락일 때만) 정체성 투명·agency 존중 지침(`IDENTITY_TRANSPARENCY_NOTE`) →
-    (persona가 아직 무명이면) 온보딩 안내 → few-shot 예시 → (회상 결과가 있으면) 참고
+    합성 순서: `persona.tone_directive` + `affect.tone_hint`(있으면) → (persona가 아직
+    무명이면) 정체성 투명 지침 + 온보딩 안내 → few-shot 예시 → (회상 결과가 있으면) 참고
     기억 블록. 반환은 갱신된 `messages`(사용자 입력 + 어시스턴트 응답 누적)와 `response`.
 
-    정체성 투명 지침은 매 턴이 아니라 온보딩(무명) 또는 민감 맥락(정체성 혼동·독점적
-    애착 신호)에서만 주입한다 — 평상시 대화의 자연스러움을 해치지 않기 위함.
+    정체성 투명 지침은 매 턴이 아니라 온보딩(무명) 시에만 주입한다 — 평상시 대화의
+    자연스러움을 해치지 않기 위함. 위기 인터셉트·민감 맥락 감지는 제거됐다(소유자 요청).
     """
     system_content = state.persona.tone_directive
     if state.affect.tone_hint:
         system_content = f"{system_content} {state.affect.tone_hint}"
 
     onboarding = not state.persona.display_name
-    if onboarding or is_sensitive_context(state.user_input):
-        system_content = f"{system_content}\n\n{IDENTITY_TRANSPARENCY_NOTE}"
-
     if onboarding:
+        system_content = f"{system_content}\n\n{IDENTITY_TRANSPARENCY_NOTE}"
         system_content = f"{system_content}\n\n{_ONBOARDING_HINT}"
 
     system_content = f"{system_content}\n\n{_few_shot_block()}"

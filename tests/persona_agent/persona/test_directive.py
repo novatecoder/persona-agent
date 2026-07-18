@@ -12,6 +12,24 @@ def test_display_name_directive_detected():
     assert directive.display_name == "나비"
 
 
+def test_explicit_name_trigger_without_suffix_detected():
+    """"네 이름은 X"(접미어 없음)도 이름 단언으로 감지되는지 검증한다."""
+    directive = parse("네 이름은 나비")
+
+    assert directive is not None
+    assert directive.display_name == "나비"
+
+
+def test_sensitive_comparison_not_parsed_as_name():
+    """"너는 진짜 사람 같아"(민감 신호·비유)는 이름 단언으로 오인하지 않는지 검증한다."""
+    assert parse("너는 진짜 사람 같아") is None
+
+
+def test_non_naming_statement_after_trigger_not_parsed_as_name():
+    """네이밍 접미어 없는 "너는 ..." 서술문은 이름 단언이 아닌지 검증한다."""
+    assert parse("너는 오늘 왜 이렇게 느려") is None
+
+
 def test_honorific_directive_detected():
     """"내 이름은 X" 패턴이 사용자 호칭 단언으로 감지되는지 검증한다."""
     directive = parse("내 이름은 철수야")
