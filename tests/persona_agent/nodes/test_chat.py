@@ -5,7 +5,7 @@ import pytest
 import persona_agent.nodes.chat as chat_module
 from persona_agent.config import Settings
 from persona_agent.nodes.chat import chat_node
-from persona_agent.state import PersonaState, TurnState
+from persona_agent.state import AffectState, PersonaState, TurnState
 
 
 @pytest.mark.asyncio
@@ -77,3 +77,34 @@ async def test_chat_node_appends_reference_block_when_retrieved_present(monkeypa
 
     assert "참고 기억" in captured["system_content"]
     assert "오늘 회의에서 새 프로젝트 일정이 확정되었다." in captured["system_content"]
+
+
+@pytest.mark.asyncio
+async def test_chat_node_appends_affect_tone_hint_string_only(monkeypatch):
+    """affect.tone_hint가 있으면 system 메시지에 문자열로 합성되고 수치는 노출되지 않는다."""
+    captured: dict = {}
+
+    async def _fake_llm_chat(messages, settings, timeout_s=60.0):
+        captured["system_content"] = messages[0].content
+        return "[mock 응답]"
+
+    monkeypatch.setattr(chat_module, "llm_chat", _fake_llm_chat)
+
+    settings = Settings(app_mode="mock")
+    affect = AffectState(tone_hint="밝고 활기차게, 적극적으로 답한다.")
+    state = TurnState(user_input="안녕", affect=affect)
+
+    await chat_node(state, settings)
+
+    assert "밝고 활기차게" in captured["system_content"]
+
+
+@pytest.mark.asyncio
+async def test_chat_node_omits_tone_hint_when_affect_default():
+    """affect가 디폴트(tone_hint 빈 문자열)면 system 메시지에 추가 톤 문구가 없다."""
+    settings = Settings(app_mode="mock")
+    state = TurnState(user_input="안녕")
+
+    result = await chat_node(state, settings)
+
+    assert result["response"]

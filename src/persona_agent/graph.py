@@ -1,12 +1,15 @@
-"""LangGraph StateGraph 조립 — router → 조건부 분기 → 노드 → END.
+"""LangGraph StateGraph 조립 — router → affect_update → 조건부 분기 → 노드 → END.
 
-router가 판정한 route 값에 따라 chat/retrieve/delegate 노드로 분기하고,
-retrieve는 실제 응답 생성을 위해 chat 노드로 폴스루한다.
+router가 판정한 route 값을 affect_update 노드가 그대로 통과시키며, 어느 분기든
+분기 이전에 감정 엔진이 1회 실행되게 한다. affect_update 이후 route 값에 따라
+chat/retrieve/delegate 노드로 분기하고, retrieve는 실제 응답 생성을 위해 chat
+노드로 폴스루한다.
 """
 
 from langgraph.graph import END, StateGraph
 
 from persona_agent.config import Settings
+from persona_agent.nodes.affect_update import affect_update_node
 from persona_agent.nodes.chat import chat_node
 from persona_agent.nodes.delegate import delegate_node
 from persona_agent.nodes.retrieve import retrieve_node
@@ -46,13 +49,15 @@ def build_graph(settings: Settings):
 
     graph = StateGraph(TurnState)
     graph.add_node("router", _router_node)
+    graph.add_node("affect_update", affect_update_node)
     graph.add_node("chat", _chat_node)
     graph.add_node("retrieve", _retrieve_node)
     graph.add_node("delegate", _delegate_node)
 
     graph.set_entry_point("router")
+    graph.add_edge("router", "affect_update")
     graph.add_conditional_edges(
-        "router",
+        "affect_update",
         _select_route,
         {"chat": "chat", "retrieve": "retrieve", "delegate": "delegate"},
     )

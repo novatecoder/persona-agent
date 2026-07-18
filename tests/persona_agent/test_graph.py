@@ -55,3 +55,30 @@ async def test_graph_retrieve_route_falls_through_to_chat_response():
     assert result.route == "retrieve"
     assert result.retrieved == []
     assert result.response
+
+
+@pytest.mark.asyncio
+async def test_graph_runs_affect_update_before_chat_branch():
+    """chat 분기로 가도 affect_update 노드가 먼저 실행돼 emotion·tone_hint가 갱신된다."""
+    settings = Settings(app_mode="mock")
+    graph = build_graph(settings)
+
+    state = TurnState(user_input="정말 잘했어 고마워")
+    result = _as_turn_state(await graph.ainvoke(state))
+
+    assert result.route == "chat"
+    assert result.affect.tone_hint
+    assert result.affect.emotion.vad.valence > 0
+
+
+@pytest.mark.asyncio
+async def test_graph_runs_affect_update_before_delegate_branch():
+    """delegate 분기로 가도 affect_update 노드가 먼저 실행돼 affect가 갱신된다."""
+    settings = Settings(app_mode="mock")
+    graph = build_graph(settings)
+
+    state = TurnState(user_input="파이썬 함수 하나 짜줘")
+    result = _as_turn_state(await graph.ainvoke(state))
+
+    assert result.route == "delegate"
+    assert result.affect.tone_hint
