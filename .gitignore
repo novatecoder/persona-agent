@@ -7,3 +7,8 @@ __pycache__/
 *.db
 *.sqlite*
 .harness/env.json
+
+# P2 기억 — 위키(정본)는 자체 로컬 git 저장소를 가지며 코드 레포에는 push하지 않는다.
+# 인덱스(sqlite-vec+FTS5)는 위키 md에서 언제든 재생성 가능한 파생물.
+wiki/
+.index/

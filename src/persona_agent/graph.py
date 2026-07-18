@@ -37,8 +37,8 @@ def build_graph(settings: Settings):
         return await chat_node(state, settings)
 
     async def _retrieve_node(state: TurnState) -> dict:
-        """회상 노드 — 현재 단계는 settings가 필요 없는 스텁."""
-        return await retrieve_node(state)
+        """회상 노드 — settings를 클로저로 바인딩해 하이브리드 검색을 수행한다."""
+        return await retrieve_node(state, settings)
 
     async def _delegate_node(state: TurnState) -> dict:
         """위임 노드 — settings를 클로저로 바인딩한다."""

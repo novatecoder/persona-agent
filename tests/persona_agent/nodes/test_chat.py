@@ -2,6 +2,7 @@
 
 import pytest
 
+import persona_agent.nodes.chat as chat_module
 from persona_agent.config import Settings
 from persona_agent.nodes.chat import chat_node
 from persona_agent.state import PersonaState, TurnState
@@ -34,3 +35,45 @@ async def test_chat_node_injects_tone_directive_not_numeric_values():
     # mock 응답은 마지막 user 메시지를 반영 — 시스템 메시지는 llm.chat 내부에서
     # system 메시지 문자열로만 전달되므로, 여기서는 응답 생성 성공만 검증한다.
     assert result["response"]
+
+
+@pytest.mark.asyncio
+async def test_chat_node_omits_reference_block_when_retrieved_empty(monkeypatch):
+    """retrieved가 빈 리스트(온보딩 초기)면 system 메시지에 참고 기억 블록이 없다."""
+    captured: dict = {}
+
+    async def _fake_llm_chat(messages, settings, timeout_s=60.0):
+        captured["system_content"] = messages[0].content
+        return "[mock 응답]"
+
+    monkeypatch.setattr(chat_module, "llm_chat", _fake_llm_chat)
+
+    settings = Settings(app_mode="mock")
+    state = TurnState(user_input="안녕", retrieved=[])
+
+    await chat_node(state, settings)
+
+    assert "참고 기억" not in captured["system_content"]
+
+
+@pytest.mark.asyncio
+async def test_chat_node_appends_reference_block_when_retrieved_present(monkeypatch):
+    """retrieved에 회상 청크가 있으면 system 메시지에 참고 기억 블록으로 덧붙는다."""
+    captured: dict = {}
+
+    async def _fake_llm_chat(messages, settings, timeout_s=60.0):
+        captured["system_content"] = messages[0].content
+        return "[mock 응답]"
+
+    monkeypatch.setattr(chat_module, "llm_chat", _fake_llm_chat)
+
+    settings = Settings(app_mode="mock")
+    state = TurnState(
+        user_input="지난 회의 일정이 뭐였지?",
+        retrieved=["오늘 회의에서 새 프로젝트 일정이 확정되었다."],
+    )
+
+    await chat_node(state, settings)
+
+    assert "참고 기억" in captured["system_content"]
+    assert "오늘 회의에서 새 프로젝트 일정이 확정되었다." in captured["system_content"]
