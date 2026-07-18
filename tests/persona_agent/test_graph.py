@@ -1,0 +1,57 @@
+"""그래프 통합 테스트 — 3분기 라우팅이 mock으로 완주하는지 검증한다."""
+
+import pytest
+
+from persona_agent.config import Settings
+from persona_agent.graph import build_graph
+from persona_agent.state import TurnState
+
+
+def _as_turn_state(result) -> TurnState:
+    """ainvoke 결과(dict 또는 TurnState)를 TurnState로 정규화한다."""
+    if isinstance(result, TurnState):
+        return result
+    return TurnState.model_validate(result)
+
+
+@pytest.mark.asyncio
+async def test_graph_chat_route_completes_with_response():
+    """신호 없는 입력이 chat 경로로 완주해 비어 있지 않은 response를 만드는지 검증한다."""
+    settings = Settings(app_mode="mock")
+    graph = build_graph(settings)
+
+    state = TurnState(user_input="오늘 기분이 좋아")
+    result = _as_turn_state(await graph.ainvoke(state))
+
+    assert result.route == "chat"
+    assert result.route_source == "rule"
+    assert result.response
+
+
+@pytest.mark.asyncio
+async def test_graph_delegate_route_completes_with_delegation_result():
+    """delegate 신호 입력이 delegate 경로로 완주해 delegation_result를 채우는지 검증한다."""
+    settings = Settings(app_mode="mock")
+    graph = build_graph(settings)
+
+    state = TurnState(user_input="파이썬 함수 하나 짜줘")
+    result = _as_turn_state(await graph.ainvoke(state))
+
+    assert result.route == "delegate"
+    assert result.delegation_result is not None
+    assert result.delegation_result["ok"] is True
+    assert result.response
+
+
+@pytest.mark.asyncio
+async def test_graph_retrieve_route_falls_through_to_chat_response():
+    """retrieve 신호 입력이 retrieve→chat 폴스루로 완주해 response를 만드는지 검증한다."""
+    settings = Settings(app_mode="mock")
+    graph = build_graph(settings)
+
+    state = TurnState(user_input="저번에 얘기한 거 기억나?")
+    result = _as_turn_state(await graph.ainvoke(state))
+
+    assert result.route == "retrieve"
+    assert result.retrieved == []
+    assert result.response

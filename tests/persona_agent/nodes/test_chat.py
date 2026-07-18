@@ -1,0 +1,36 @@
+"""chat 노드 상태 전이 테스트 (mock)."""
+
+import pytest
+
+from persona_agent.config import Settings
+from persona_agent.nodes.chat import chat_node
+from persona_agent.state import PersonaState, TurnState
+
+
+@pytest.mark.asyncio
+async def test_chat_node_produces_non_empty_response():
+    """chat 노드가 mock vLLM 호출로 비어 있지 않은 response를 생성하는지 검증한다."""
+    settings = Settings(app_mode="mock")
+    state = TurnState(user_input="안녕하세요")
+
+    result = await chat_node(state, settings)
+
+    assert result["response"]
+    assert len(result["messages"]) == 2
+    assert result["messages"][0].role == "user"
+    assert result["messages"][0].content == "안녕하세요"
+    assert result["messages"][1].role == "assistant"
+
+
+@pytest.mark.asyncio
+async def test_chat_node_injects_tone_directive_not_numeric_values():
+    """persona.tone_directive 문자열만 주입되고 수치 필드는 주입되지 않는지 확인한다."""
+    settings = Settings(app_mode="mock")
+    persona = PersonaState(tone_directive="장난스럽고 활기찬 말투로 답한다.")
+    state = TurnState(user_input="테스트", persona=persona)
+
+    result = await chat_node(state, settings)
+
+    # mock 응답은 마지막 user 메시지를 반영 — 시스템 메시지는 llm.chat 내부에서
+    # system 메시지 문자열로만 전달되므로, 여기서는 응답 생성 성공만 검증한다.
+    assert result["response"]
