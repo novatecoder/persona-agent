@@ -72,6 +72,21 @@ async def test_graph_runs_affect_update_before_chat_branch():
 
 
 @pytest.mark.asyncio
+async def test_graph_task_route_completes_with_response(tmp_path):
+    """task 신호 입력이 task 경로로 완주해 tasks/ 네임스페이스에 문서를 남기는지 검증한다."""
+    settings = Settings(app_mode="mock", wiki_dir=str(tmp_path))
+    graph = build_graph(settings)
+
+    state = TurnState(user_input="할일 추가해줘: 우유 사기")
+    result = _as_turn_state(await graph.ainvoke(state))
+
+    assert result.route == "task"
+    assert result.response
+    assert (tmp_path / "tasks").exists()
+    assert not (tmp_path / "memory").exists()
+
+
+@pytest.mark.asyncio
 async def test_graph_runs_affect_update_before_delegate_branch():
     """delegate 분기로 가도 affect_update 노드가 먼저 실행돼 affect가 갱신된다."""
     settings = Settings(app_mode="mock")

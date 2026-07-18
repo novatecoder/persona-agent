@@ -2,7 +2,7 @@
 
 router가 판정한 route 값을 affect_update 노드가 그대로 통과시키며, 어느 분기든
 분기 이전에 감정 엔진이 1회 실행되게 한다. affect_update 이후 route 값에 따라
-chat/retrieve/delegate 노드로 분기하고, retrieve는 실제 응답 생성을 위해 chat
+chat/retrieve/delegate/task 노드로 분기하고, retrieve는 실제 응답 생성을 위해 chat
 노드로 폴스루한다.
 """
 
@@ -13,6 +13,7 @@ from persona_agent.nodes.affect_update import affect_update_node
 from persona_agent.nodes.chat import chat_node
 from persona_agent.nodes.delegate import delegate_node
 from persona_agent.nodes.retrieve import retrieve_node
+from persona_agent.nodes.task import task_node
 from persona_agent.router import classify
 from persona_agent.state import TurnState
 
@@ -47,22 +48,28 @@ def build_graph(settings: Settings):
         """위임 노드 — settings를 클로저로 바인딩한다."""
         return await delegate_node(state, settings)
 
+    async def _task_node(state: TurnState) -> dict:
+        """task 노드 — settings를 클로저로 바인딩한다."""
+        return await task_node(state, settings)
+
     graph = StateGraph(TurnState)
     graph.add_node("router", _router_node)
     graph.add_node("affect_update", affect_update_node)
     graph.add_node("chat", _chat_node)
     graph.add_node("retrieve", _retrieve_node)
     graph.add_node("delegate", _delegate_node)
+    graph.add_node("task", _task_node)
 
     graph.set_entry_point("router")
     graph.add_edge("router", "affect_update")
     graph.add_conditional_edges(
         "affect_update",
         _select_route,
-        {"chat": "chat", "retrieve": "retrieve", "delegate": "delegate"},
+        {"chat": "chat", "retrieve": "retrieve", "delegate": "delegate", "task": "task"},
     )
     graph.add_edge("retrieve", "chat")
     graph.add_edge("chat", END)
     graph.add_edge("delegate", END)
+    graph.add_edge("task", END)
 
     return graph.compile()

@@ -91,7 +91,7 @@ class TurnState(BaseModel):
 
     user_input: str = Field(description="이번 턴 사용자 입력")
     messages: list[Message] = Field(default_factory=list, description="대화 히스토리 누적")
-    route: Literal["chat", "retrieve", "delegate"] | None = Field(
+    route: Literal["chat", "retrieve", "delegate", "task"] | None = Field(
         default=None, description="라우터가 판정한 처리 경로"
     )
     route_confidence: float = Field(default=0.0, description="rule 라우터 신뢰도 [0,1]")

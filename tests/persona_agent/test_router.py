@@ -46,6 +46,34 @@ async def test_ambiguous_signal_falls_back_to_llm():
 
 
 @pytest.mark.asyncio
+async def test_task_signal_routes_to_task_with_rule_source():
+    """task 신호 키워드(할일 추가)가 있으면 route=task, source=rule로 판정한다."""
+    settings = Settings(app_mode="mock")
+    route, confidence, source = await classify("할일 추가해줘: 우유 사기", settings)
+    assert route == "task"
+    assert source == "rule"
+    assert confidence >= settings.route_confidence_threshold
+
+
+@pytest.mark.asyncio
+async def test_task_list_signal_routes_to_task():
+    """task 목록 신호가 있으면 route=task로 판정한다."""
+    settings = Settings(app_mode="mock")
+    route, confidence, source = await classify("할일 목록 보여줘", settings)
+    assert route == "task"
+    assert source == "rule"
+
+
+@pytest.mark.asyncio
+async def test_task_complete_signal_routes_to_task():
+    """task 완료 신호가 있으면 route=task로 판정한다."""
+    settings = Settings(app_mode="mock")
+    route, confidence, source = await classify("우유 사기 끝냈어", settings)
+    assert route == "task"
+    assert source == "rule"
+
+
+@pytest.mark.asyncio
 async def test_route_confidence_threshold_is_configurable():
     """임계값을 낮추면 애매한 케이스도 rule로 확정되는지 확인한다."""
     settings = Settings(app_mode="mock", route_confidence_threshold=0.1)
