@@ -13,10 +13,20 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from persona_agent.affect.describe import describe
 from persona_agent.config import Settings, load_settings
 from persona_agent.graph import build_graph
 from persona_agent.persona import store as persona_store
+from persona_agent.persona.directive import PersonaDirective
 from persona_agent.state import AffectState, Message, PersonaState, TurnState
+
+_OCEAN_TRAITS = (
+    "openness",
+    "conscientiousness",
+    "extraversion",
+    "agreeableness",
+    "neuroticism",
+)
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +65,18 @@ class ChatRequest(BaseModel):
     """`/chat` 요청 바디."""
 
     message: str = Field(min_length=1, description="사용자 발화 (빈 문자열 금지)")
+
+
+class OceanUpdateRequest(BaseModel):
+    """`/persona/ocean` 요청 바디 — devui 슬라이더로 OCEAN 특성 1건을 직접 조정한다.
+
+    `trait`·`value` 자체의 타입(str·float)만 여기서 강제하고, 값 범위·특성 키
+    유효성 검사는 라우터 핸들러에서 수행해 위반 시 FastAPI 디폴트 422가 아닌
+    프로젝트 표준 에러 형식(status·message·detail)의 400으로 응답한다.
+    """
+
+    trait: str = Field(description="조정할 OCEAN 특성 키 (openness 등 5종 중 하나)")
+    value: float = Field(description="조정할 절대값 (0~1 범위)")
 
 
 def create_app() -> FastAPI:
@@ -120,6 +142,58 @@ def create_app() -> FastAPI:
             "affect": _affect_payload(session.affect, session.last_appraisal_reason),
         }
 
+    @app.post("/persona/ocean")
+    async def update_ocean(body: OceanUpdateRequest) -> dict:
+        """devui 슬라이더로 OCEAN 특성 1건을 절대값으로 조정하고 갱신된 페르소나를 반환한다.
+
+        입력 유효성(특성 키·0~1 범위)은 아래에서 직접 검사한다(Pydantic 필드 제약이
+        아닌 수동 검사 — 위반 시 FastAPI 디폴트 422 대신 프로젝트 표준 에러 형식의
+        400을 반환하기 위함). `PersonaDirective(kind="ocean")`로 감싸
+        `persona_store.apply_directive`에 위임한다 — persona.md 지속·git 커밋까지
+        일반 대화 중 OCEAN 조정과 동일 경로를 탄다. `trait`가 5종 키가 아니거나
+        `value`가 [0,1] 범위를 벗어나면 400(일관 에러 형식)을 반환한다.
+        """
+        if body.trait not in _OCEAN_TRAITS:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "status": "error",
+                    "message": "유효하지 않은 OCEAN 특성 키입니다.",
+                    "detail": f"trait는 {_OCEAN_TRAITS} 중 하나여야 합니다: {body.trait!r}",
+                },
+            )
+        if not (0.0 <= body.value <= 1.0):
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "status": "error",
+                    "message": "OCEAN 값은 0~1 범위여야 합니다.",
+                    "detail": f"value={body.value!r}",
+                },
+            )
+
+        directive = PersonaDirective(
+            kind="ocean",
+            ocean_trait=body.trait,
+            ocean_value=body.value,
+            raw_text=f"devui 슬라이더 조정: {body.trait}={body.value}",
+        )
+        try:
+            updated = persona_store.apply_directive(session.settings.wiki_dir, directive)
+        except Exception as exc:  # noqa: BLE001 - 저장소 오류를 일관 에러 응답으로 변환
+            logger.exception("devui OCEAN 조정 중 오류 발생")
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "status": "error",
+                    "message": "OCEAN 조정 중 오류가 발생했습니다.",
+                    "detail": str(exc),
+                },
+            ) from exc
+
+        session.persona = updated
+        return {"persona": _persona_payload(session.persona)}
+
     return app
 
 
@@ -141,8 +215,13 @@ def _persona_payload(persona: PersonaState) -> dict:
 
 
 def _affect_payload(affect: AffectState, appraisal_reason: str) -> dict:
-    """`AffectState`를 devui 응답 payload 형태로 변환한다."""
+    """`AffectState`를 devui 응답 payload 형태로 변환한다.
+
+    `summary`는 `affect.describe.describe()`가 산출하는 자연어 감정 요약
+    한 줄(수치 미노출) — devui 감정 패널 상단에 크게 표시하기 위함이다.
+    """
     return {
+        "summary": describe(affect),
         "emotion": {
             "valence": affect.emotion.vad.valence,
             "arousal": affect.emotion.vad.arousal,

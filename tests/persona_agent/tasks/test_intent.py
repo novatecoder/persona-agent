@@ -69,3 +69,32 @@ def test_parse_no_signal_defaults_to_list():
     intent = parse("그냥 아무 말이나 해봄")
 
     assert intent.action == "list"
+
+
+def test_parse_query_form_with_noun_returns_list_not_add():
+    """"할일이 뭐야?"처럼 질의형 발화는 add 명사가 있어도 list로 판정한다."""
+    intent = parse("할일이 뭐야?")
+
+    assert intent.action == "list"
+
+
+def test_parse_query_form_tell_me_with_schedule_noun_returns_list():
+    """"오늘 일정 알려줘"도 add 명사("일정")가 있지만 질의형이라 list로 판정한다."""
+    intent = parse("오늘 일정 알려줘")
+
+    assert intent.action == "list"
+
+
+def test_parse_add_noun_only_without_verb_or_query_falls_back_to_list():
+    """추가 동사도 질의어도 없이 add 명사만 있으면 신규 등록하지 않고 list로 폴백한다."""
+    intent = parse("이번주 할일")
+
+    assert intent.action == "list"
+
+
+def test_parse_add_verb_with_schedule_noun_still_classifies_as_add():
+    """추가 동사("추가해줘")가 있으면 add 명사("일정")와 함께 있어도 add로 판정한다(회귀 방지)."""
+    intent = parse("일정 추가해줘: 팀 회의")
+
+    assert intent.action == "add"
+    assert intent.title == "팀 회의"

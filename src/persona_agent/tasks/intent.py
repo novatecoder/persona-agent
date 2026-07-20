@@ -15,7 +15,17 @@ Action = Literal["add", "list", "complete"]
 
 # 완료 신호는 "할일 추가해줘" 류와 동시 매칭될 일이 거의 없어 최우선 판정
 COMPLETE_KEYWORDS = ("끝냈어", "끝남", "완료했어", "완료해줘", "마쳤어", "다했어")
-LIST_KEYWORDS = ("목록", "뭐 있어", "뭐있어", "리스트")
+LIST_KEYWORDS = (
+    "목록",
+    "뭐 있어",
+    "뭐있어",
+    "리스트",
+    "뭐야",
+    "뭐니",
+    "알려줘",
+    "보여줘",
+    "확인",
+)
 ADD_KEYWORDS = ("추가해줘", "추가해", "추가할", "등록해줘", "등록해")
 _ADD_NOUN_KEYWORDS = ("할일", "일정")
 
@@ -40,14 +50,21 @@ class TaskIntent(BaseModel):
 def _classify_action(text: str) -> Action | None:
     """키워드 매칭으로 add|list|complete 액션을 판정한다. 신호가 전혀 없으면 None.
 
-    우선순위는 complete > list > add — "할일 다했어"처럼 완료 신호와 add 명사
-    ("할일")가 함께 등장할 수 있어 완료 판정을 우선한다.
+    우선순위는 complete > list > add.
+    - "할일 다했어"처럼 완료 신호와 add 명사("할일")가 함께 등장할 수 있어 완료
+      판정을 우선한다.
+    - add는 실제 추가 동사(`ADD_KEYWORDS` — "추가해줘"·"등록해" 등)가 있을 때만
+      판정한다. "할일"·"일정" 같은 명사가 단독으로 있는 것만으로는 add로 보지
+      않는다 — "할일이 뭐야?"·"오늘 일정 확인해줘" 같은 질의를 신규 등록으로
+      오판하는 것을 막기 위함. 질의형 키워드(`LIST_KEYWORDS`)가 add 명사보다
+      먼저 매칭되므로 list가 우선 판정되고, 질의형도 추가 동사도 없이 명사만
+      있으면 이 함수는 None을 반환해 호출부(`parse`)의 list 폴백으로 이어진다.
     """
     if any(kw in text for kw in COMPLETE_KEYWORDS):
         return "complete"
     if any(kw in text for kw in LIST_KEYWORDS):
         return "list"
-    if any(kw in text for kw in ADD_KEYWORDS) or any(kw in text for kw in _ADD_NOUN_KEYWORDS):
+    if any(kw in text for kw in ADD_KEYWORDS):
         return "add"
     return None
 

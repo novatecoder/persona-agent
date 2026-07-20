@@ -171,6 +171,32 @@
     color: var(--muted);
     white-space: pre-wrap;
   }
+  .section-desc {
+    font-size: 12px;
+    color: var(--muted);
+    margin: -4px 0 8px;
+  }
+  .emotion-summary {
+    font-size: 15px;
+    font-weight: bold;
+    margin-bottom: 10px;
+    line-height: 1.4;
+  }
+  .vad-ends {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--muted);
+    margin-bottom: 2px;
+  }
+  .trait-control {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .trait-control input[type="range"] {
+    flex: 1;
+  }
 </style>
 </head>
 <body>
@@ -197,19 +223,23 @@
     </div>
 
     <h2>OCEAN 성격</h2>
+    <div class="section-desc">5대 성격 특성(0~1). 슬라이더를 움직이면 즉시 persona.md에 반영된다.</div>
     <div class="card" id="ocean-card"></div>
 
     <h2>감정 (emotion, 단기)</h2>
+    <div class="section-desc">지금 이 순간의 짧은 감정 반응. 대화 한두 턴 안에 빠르게 변한다.</div>
     <div class="card">
+      <div class="emotion-summary" id="e-summary">지금은 특별한 동요 없이 평온한 상태다.</div>
       <div id="emotion-vad"></div>
-      <div class="row"><span class="label">dominant</span><span id="e-dominant">neutral</span></div>
-      <div class="row"><span class="label">intensity</span><span id="e-intensity">0.00</span></div>
+      <div class="row"><span class="label">우세 방향</span><span id="e-dominant">중립</span></div>
+      <div class="row"><span class="label">강도</span><span id="e-intensity">0.00</span></div>
     </div>
 
     <h2>기분 (mood, 장기)</h2>
+    <div class="section-desc">여러 턴에 걸쳐 천천히 누적되는 바탕 기분. 감정보다 느리게 변한다.</div>
     <div class="card">
       <div id="mood-vad"></div>
-      <div class="row"><span class="label">label</span><span id="m-label">neutral</span></div>
+      <div class="row"><span class="label">전반 상태</span><span id="m-label">중립</span></div>
     </div>
 
     <h2>직전 appraisal 근거</h2>
@@ -237,14 +267,38 @@ function addBubble(text, who) {
   messagesEl.scrollTop = messagesEl.scrollHeight;
 }
 
+// VAD 축 한국어 라벨 + 양끝 의미(왼쪽=음수 방향, 오른쪽=양수 방향).
+const VAD_AXIS_META = {
+  valence: { label: "긍정도(valence)", low: "부정", high: "긍정" },
+  arousal: { label: "각성도(arousal)", low: "이완", high: "각성" },
+  dominance: { label: "주도성(dominance)", low: "순응", high: "지배" },
+};
+
+// 서버가 내려주는 영어 상태 라벨 → 한국어 표기 (미매핑 값은 원문 그대로 노출).
+const STATE_LABEL_KO = {
+  neutral: "중립",
+  positive: "긍정",
+  negative: "부정",
+};
+
+function labelKo(value) {
+  return STATE_LABEL_KO[value] || value;
+}
+
 function vadBar(container, vad) {
   container.innerHTML = "";
   const axes = [["valence", vad.valence], ["arousal", vad.arousal], ["dominance", vad.dominance]];
   for (const [name, value] of axes) {
+    const meta = VAD_AXIS_META[name];
     const wrap = document.createElement("div");
     wrap.className = "row";
-    wrap.innerHTML = `<span class="label">${name}</span><span>${value.toFixed(2)}</span>`;
+    wrap.innerHTML = `<span class="label">${meta.label}</span><span>${value.toFixed(2)}</span>`;
     container.appendChild(wrap);
+
+    const ends = document.createElement("div");
+    ends.className = "vad-ends";
+    ends.innerHTML = `<span>◀ ${meta.low}</span><span>${meta.high} ▶</span>`;
+    container.appendChild(ends);
 
     const track = document.createElement("div");
     track.className = "vad-track";
@@ -269,25 +323,66 @@ function vadBar(container, vad) {
   }
 }
 
+const OCEAN_LABELS = {
+  openness: "개방성",
+  conscientiousness: "성실성",
+  extraversion: "외향성",
+  agreeableness: "우호성",
+  neuroticism: "신경성",
+};
+const OCEAN_HINTS = {
+  openness: "새로움·호기심에 대한 개방 정도",
+  conscientiousness: "꼼꼼함·성실함 정도",
+  extraversion: "사교적·활발한 정도",
+  agreeableness: "다정함·협조적인 정도",
+  neuroticism: "예민함·불안 반응 정도",
+};
+
+async function updateOceanTrait(trait, value) {
+  try {
+    const res = await fetch("/persona/ocean", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ trait, value }),
+    });
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}));
+      const detail = errBody.detail || {};
+      window.alert("[OCEAN 조정 오류] " + (detail.message || res.statusText));
+      return;
+    }
+    const data = await res.json();
+    renderPersona(data.persona);
+  } catch (err) {
+    window.alert("[OCEAN 조정 오류] 서버에 연결할 수 없습니다: " + err);
+  }
+}
+
 function oceanBars(container, ocean) {
   container.innerHTML = "";
-  const labels = {
-    openness: "개방성",
-    conscientiousness: "성실성",
-    extraversion: "외향성",
-    agreeableness: "우호성",
-    neuroticism: "신경성",
-  };
-  for (const key of Object.keys(labels)) {
+  for (const key of Object.keys(OCEAN_LABELS)) {
     const value = ocean[key];
     const wrap = document.createElement("div");
     wrap.className = "trait";
     wrap.innerHTML = `
-      <div class="row"><span class="label">${labels[key]}</span><span>${value.toFixed(2)}</span></div>
-      <div class="bar-track"><div class="bar-fill" style="width:${(value * 100).toFixed(0)}%"></div></div>
+      <div class="row"><span class="label" title="${OCEAN_HINTS[key]}">${OCEAN_LABELS[key]}</span><span class="trait-value">${value.toFixed(2)}</span></div>
+      <div class="trait-control">
+        <input type="range" min="0" max="1" step="0.01" value="${value}" data-trait="${key}" />
+      </div>
     `;
     container.appendChild(wrap);
   }
+  container.querySelectorAll('input[type="range"]').forEach((slider) => {
+    slider.addEventListener("change", (evt) => {
+      const trait = evt.target.dataset.trait;
+      const value = parseFloat(evt.target.value);
+      const valueLabel = evt.target
+        .closest(".trait")
+        .querySelector(".trait-value");
+      valueLabel.textContent = value.toFixed(2);
+      updateOceanTrait(trait, value);
+    });
+  });
 }
 
 function renderPersona(persona) {
@@ -299,12 +394,14 @@ function renderPersona(persona) {
 }
 
 function renderAffect(affect) {
+  document.getElementById("e-summary").textContent = affect.summary || "";
+
   vadBar(document.getElementById("emotion-vad"), affect.emotion);
-  document.getElementById("e-dominant").textContent = affect.emotion.dominant;
+  document.getElementById("e-dominant").textContent = labelKo(affect.emotion.dominant);
   document.getElementById("e-intensity").textContent = affect.emotion.intensity.toFixed(2);
 
   vadBar(document.getElementById("mood-vad"), affect.mood);
-  document.getElementById("m-label").textContent = affect.mood.label;
+  document.getElementById("m-label").textContent = labelKo(affect.mood.label);
 
   document.getElementById("reason").textContent = affect.appraisal_reason || "(없음)";
 }
@@ -362,6 +459,7 @@ renderPersona({
   ocean: { openness: 0.5, conscientiousness: 0.5, extraversion: 0.5, agreeableness: 0.5, neuroticism: 0.5 },
 });
 renderAffect({
+  summary: "지금은 특별한 동요 없이 평온한 상태다.",
   emotion: { valence: 0, arousal: 0, dominance: 0, dominant: "neutral", intensity: 0 },
   mood: { valence: 0, arousal: 0, dominance: 0, label: "neutral" },
   appraisal_reason: "",

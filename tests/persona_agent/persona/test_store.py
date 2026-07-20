@@ -78,3 +78,40 @@ def test_ocean_directive_adjusts_only_target_trait_and_clips(tmp_path):
         updated = apply_directive(str(tmp_path), directive)
 
     assert updated.ocean.extraversion == 1.0
+
+
+def test_ocean_value_directive_sets_absolute_value_and_clips(tmp_path):
+    """ocean_value(절대값 직접 지정)가 대상 특성에 그대로 적용되고 [0,1]로 클리핑되는지 검증한다."""
+    directive = PersonaDirective(
+        kind="ocean",
+        ocean_trait="conscientiousness",
+        ocean_value=0.8,
+        raw_text="성실성을 0.8로 해줘",
+    )
+
+    updated = apply_directive(str(tmp_path), directive)
+    assert updated.ocean.conscientiousness == 0.8
+    assert updated.ocean.openness == 0.5
+
+    directive = PersonaDirective(
+        kind="ocean",
+        ocean_trait="conscientiousness",
+        ocean_value=1.5,
+        raw_text="성실성을 1.5로 해줘",
+    )
+    updated = apply_directive(str(tmp_path), directive)
+    assert updated.ocean.conscientiousness == 1.0  # store에서도 [0,1] 클리핑 (이중 안전장치)
+
+
+def test_ocean_value_directive_takes_priority_over_delta(tmp_path):
+    """ocean_value와 ocean_delta가 동시에 있으면 ocean_value가 우선 적용되는지 검증한다."""
+    directive = PersonaDirective(
+        kind="ocean",
+        ocean_trait="conscientiousness",
+        ocean_value=0.9,
+        ocean_delta=0.2,
+        raw_text="성실성을 0.9로 해줘",
+    )
+
+    updated = apply_directive(str(tmp_path), directive)
+    assert updated.ocean.conscientiousness == 0.9
