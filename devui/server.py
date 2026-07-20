@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from persona_agent.affect.describe import describe
 from persona_agent.config import Settings, load_settings
 from persona_agent.graph import build_graph
+from persona_agent.memory.consolidation import consolidate
 from persona_agent.persona import store as persona_store
 from persona_agent.persona.directive import PersonaDirective
 from persona_agent.session import persist as session_persist
@@ -160,9 +161,30 @@ def create_app() -> FastAPI:
 
         return _snapshot(turn_state)
 
+    @app.post("/consolidate")
+    async def consolidate_endpoint() -> dict:
+        """현재 세션 대화를 단기→장기 기억으로 승격한다(대화는 유지, 대화만 소비되지 않음).
+
+        추출된 사실 건수와 각 건의 처리 액션(created·updated·skipped·rejected)을
+        반환한다 — devui에서 승격 결과를 눈으로 확인하기 위함이다.
+        """
+        results = await consolidate(session.messages, session.settings)
+        return {
+            "count": len(results),
+            "results": [
+                {"action": result.action, "doc_id": result.doc_id, "reason": result.reason}
+                for result in results
+            ],
+        }
+
     @app.post("/reset")
     async def reset() -> dict:
-        """세션을 초기화하고 초기 페르소나·감정 스냅샷을 반환한다."""
+        """대화를 장기 기억으로 승격한 뒤 세션을 초기화하고 초기 스냅샷을 반환한다.
+
+        초기화가 대화 히스토리를 비우기 전에 `consolidate()`를 1회 실행해, 리셋으로
+        날아가기 전 대화 내용이 장기 기억으로 남을 기회를 준다.
+        """
+        await consolidate(session.messages, session.settings)
         session.reset()
         return {
             "persona": _persona_payload(session.persona),

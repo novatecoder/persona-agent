@@ -75,6 +75,80 @@ async def test_retrieve_node_fills_retrieved_from_indexed_wiki(tmp_path, monkeyp
 
 
 @pytest.mark.asyncio
+async def test_retrieve_node_gates_out_below_similarity_threshold(tmp_path, monkeypatch):
+    """최상위 코사인 유사도가 임계 미만이면 인덱스가 있어도 빈 retrieved를 반환한다."""
+    wiki_dir = tmp_path / "wiki"
+    index_db = tmp_path / "wiki" / ".index" / "wiki.db"
+    doc = WikiDocument(
+        id="meeting-note",
+        namespace="memory",
+        created="2026-07-18T00:00:00+00:00",
+        updated="2026-07-18T00:00:00+00:00",
+        lifecycle="persistent",
+        sensitivity="normal",
+        source_turn="turn-1",
+        body="오늘 회의에서 새 프로젝트 일정이 확정되었다.",
+    )
+    write_document(wiki_dir, doc)
+
+    indexer = Indexer(wiki_dir, index_db, embed_fn=_stub_embed_fn())
+    indexer.rebuild()
+
+    import persona_agent.memory.retriever as retriever_module
+
+    monkeypatch.setattr(retriever_module, "default_embedder", _stub_embed_fn)
+
+    # 질의에 "일정"이 없으므로 stub이 문서(일정 벡터)와 직교하는 벡터를 부여한다
+    # (코사인 유사도 0) — 디폴트 임계(0.35)보다 낮아 게이트가 막아야 한다.
+    settings = Settings(app_mode="mock", wiki_dir=str(wiki_dir), index_db=str(index_db))
+    state = TurnState(user_input="오늘 저녁 뭐 먹지?")
+
+    result = await retrieve_node(state, settings)
+
+    assert result == {"retrieved": []}
+
+
+@pytest.mark.asyncio
+async def test_retrieve_node_respects_custom_high_threshold(tmp_path, monkeypatch):
+    """유사도가 1.0(동일 벡터)이어도 임계를 그보다 높게 두면 게이트가 막는다.
+
+    임계값이 실제로 설정 가능함(하드코딩이 아님)을 검증한다.
+    """
+    wiki_dir = tmp_path / "wiki"
+    index_db = tmp_path / "wiki" / ".index" / "wiki.db"
+    doc = WikiDocument(
+        id="meeting-note",
+        namespace="memory",
+        created="2026-07-18T00:00:00+00:00",
+        updated="2026-07-18T00:00:00+00:00",
+        lifecycle="persistent",
+        sensitivity="normal",
+        source_turn="turn-1",
+        body="오늘 회의에서 새 프로젝트 일정이 확정되었다.",
+    )
+    write_document(wiki_dir, doc)
+
+    indexer = Indexer(wiki_dir, index_db, embed_fn=_stub_embed_fn())
+    indexer.rebuild()
+
+    import persona_agent.memory.retriever as retriever_module
+
+    monkeypatch.setattr(retriever_module, "default_embedder", _stub_embed_fn)
+
+    settings = Settings(
+        app_mode="mock",
+        wiki_dir=str(wiki_dir),
+        index_db=str(index_db),
+        retrieve_threshold=1.5,
+    )
+    state = TurnState(user_input="오늘 회의 일정이 뭐였지?")
+
+    result = await retrieve_node(state, settings)
+
+    assert result == {"retrieved": []}
+
+
+@pytest.mark.asyncio
 async def test_retrieve_node_defaults_settings_when_not_provided():
     """settings 미전달 시 load_settings()로 폴백해도 예외 없이 동작한다(그래프 호환)."""
     state = TurnState(user_input="저번에 뭐였지?")

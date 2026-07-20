@@ -15,9 +15,14 @@ def _as_turn_state(result) -> TurnState:
 
 
 @pytest.mark.asyncio
-async def test_graph_chat_route_completes_with_response():
-    """신호 없는 입력이 chat 경로로 완주해 비어 있지 않은 response를 만드는지 검증한다."""
-    settings = Settings(app_mode="mock")
+async def test_graph_chat_route_completes_with_response(tmp_path):
+    """신호 없는 입력이 chat 경로로 완주해 비어 있지 않은 response를 만드는지 검증한다.
+
+    chat route도 이제 retrieve 노드를 거치므로, 빈 위키(tmp_path)로 격리해
+    인덱스가 없는 상태를 보장한다 — 실 레포 인덱스를 공유하면 nearest()가 실제 인덱스에
+    연결해 실 BGE-M3 임베더 로드를 트리거한다.
+    """
+    settings = Settings(app_mode="mock", wiki_dir=str(tmp_path))
     graph = build_graph(settings)
 
     state = TurnState(user_input="오늘 기분이 좋아")
@@ -62,9 +67,12 @@ async def test_graph_retrieve_route_falls_through_to_chat_response(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_graph_runs_affect_update_before_chat_branch():
-    """chat 분기로 가도 affect_update 노드가 먼저 실행돼 affect가 갱신된다(mock: zero-delta)."""
-    settings = Settings(app_mode="mock")
+async def test_graph_runs_affect_update_before_chat_branch(tmp_path):
+    """chat 분기로 가도 affect_update 노드가 먼저 실행돼 affect가 갱신된다(mock: zero-delta).
+
+    chat route가 retrieve 노드를 거치므로 빈 위키(tmp_path)로 격리한다(위 테스트와 동일 이유).
+    """
+    settings = Settings(app_mode="mock", wiki_dir=str(tmp_path))
     graph = build_graph(settings)
 
     state = TurnState(user_input="정말 잘했어 고마워")
@@ -123,3 +131,39 @@ async def test_graph_persona_route_completes_and_persists(tmp_path, monkeypatch)
     assert result.route == "persona"
     assert result.persona.display_name == "나비"
     assert result.response
+
+
+@pytest.mark.asyncio
+async def test_graph_indexes_knowledge_dir_and_recalls_on_chat_route(tmp_path, monkeypatch):
+    """knowledge_dir 설정 시 그 문서가 인덱싱되고, 유사 입력의 chat route에서 회상된다.
+
+    회상 게이트(코사인 유사도)를 결정론적으로 통과시키려 stub 임베더를 주입하고,
+    회상 컨텍스트가 낮은 임계에서도 확실히 뜨도록 `retrieve_threshold`를 낮춰둔다.
+    """
+    from persona_agent.memory import indexer as indexer_module
+    from persona_agent.memory import retriever as retriever_module
+
+    def _stub_embedder():
+        return lambda texts: [[0.1] * 8 for _ in texts]
+
+    monkeypatch.setattr(indexer_module, "default_embedder", _stub_embedder)
+    monkeypatch.setattr(retriever_module, "default_embedder", _stub_embedder)
+
+    knowledge_dir = tmp_path / "knowledge"
+    knowledge_dir.mkdir()
+    (knowledge_dir / "note.md").write_text("사용자는 매주 화요일 등산을 간다.", encoding="utf-8")
+
+    settings = Settings(
+        app_mode="mock",
+        wiki_dir=str(tmp_path / "wiki"),
+        knowledge_dir=str(knowledge_dir),
+        retrieve_threshold=0.0,
+    )
+    graph = build_graph(settings)
+
+    state = TurnState(user_input="이번 주에도 등산 가?")
+    result = _as_turn_state(await graph.ainvoke(state))
+
+    assert result.route == "chat"
+    assert result.retrieved
+    assert any("등산" in chunk for chunk in result.retrieved)

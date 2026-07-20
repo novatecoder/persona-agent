@@ -6,6 +6,7 @@ import time
 
 from persona_agent.config import load_settings
 from persona_agent.graph import build_graph
+from persona_agent.memory.consolidation import consolidate
 from persona_agent.persona import store as persona_store
 from persona_agent.session import persist as session_persist
 from persona_agent.state import AffectState, Message, TurnState
@@ -47,10 +48,12 @@ async def main() -> None:
             user_input = input("> ")
         except (EOFError, KeyboardInterrupt):
             print()
+            await consolidate(messages, settings)
             session_persist.save_session(settings.session_path, affect, messages)
             break
 
         if user_input.strip() == QUIT_COMMAND:
+            await consolidate(messages, settings)
             session_persist.save_session(settings.session_path, affect, messages)
             break
         if not user_input.strip():

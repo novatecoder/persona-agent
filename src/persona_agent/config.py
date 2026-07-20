@@ -34,6 +34,8 @@ class Settings:
     wiki_dir: str = "wiki"
     index_db: str | None = None
     session_path: str | None = None
+    knowledge_dir: str | None = None
+    retrieve_threshold: float = 0.35
 
     def __post_init__(self) -> None:
         """`index_db`·`session_path`가 명시되지 않으면 `wiki_dir`에서 파생한다.
@@ -64,8 +66,10 @@ def load_settings() -> Settings:
     `APP_MODE`(mock|real, 디폴트 real) · `PERSONA_LLM_BASE_URL` · `PERSONA_LLM_MODEL` ·
     `ROUTE_CONFIDENCE_THRESHOLD` · `PERSONA_WIKI_DIR`(디폴트 `<레포 루트>/wiki`) ·
     `PERSONA_INDEX_DB`(디폴트 `<위키 루트>/.index/wiki.db`) ·
-    `PERSONA_SESSION_PATH`(디폴트 `<위키 루트>/.session/session.json`)를 읽는다.
-    값이 없으면 기본값을 사용한다.
+    `PERSONA_SESSION_PATH`(디폴트 `<위키 루트>/.session/session.json`) ·
+    `PERSONA_KNOWLEDGE_DIR`(디폴트 미설정 — 설정 시 그 경로의 문서를 knowledge
+    네임스페이스로 인덱싱) · `PERSONA_RETRIEVE_THRESHOLD`(디폴트 0.35 — 회상 주입
+    코사인 유사도 임계값)를 읽는다. 값이 없으면 기본값을 사용한다.
     """
     app_mode = os.environ.get("APP_MODE", "real")
     if app_mode not in ("mock", "real"):
@@ -77,6 +81,7 @@ def load_settings() -> Settings:
     session_path = os.environ.get(
         "PERSONA_SESSION_PATH", str(Path(wiki_dir) / ".session" / "session.json")
     )
+    knowledge_dir = os.environ.get("PERSONA_KNOWLEDGE_DIR") or None
     return Settings(
         app_mode=app_mode,  # type: ignore[arg-type]
         llm_base_url=os.environ.get("PERSONA_LLM_BASE_URL", "http://localhost:8000/v1"),
@@ -87,4 +92,8 @@ def load_settings() -> Settings:
         wiki_dir=wiki_dir,
         index_db=index_db,
         session_path=session_path,
+        knowledge_dir=knowledge_dir,
+        retrieve_threshold=float(
+            os.environ.get("PERSONA_RETRIEVE_THRESHOLD", "0.35")
+        ),
     )
