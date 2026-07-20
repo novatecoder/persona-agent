@@ -59,7 +59,7 @@ async def test_graph_retrieve_route_falls_through_to_chat_response():
 
 @pytest.mark.asyncio
 async def test_graph_runs_affect_update_before_chat_branch():
-    """chat 분기로 가도 affect_update 노드가 먼저 실행돼 emotion·tone_hint가 갱신된다."""
+    """chat 분기로 가도 affect_update 노드가 먼저 실행돼 affect가 갱신된다(mock: zero-delta)."""
     settings = Settings(app_mode="mock")
     graph = build_graph(settings)
 
@@ -67,8 +67,7 @@ async def test_graph_runs_affect_update_before_chat_branch():
     result = _as_turn_state(await graph.ainvoke(state))
 
     assert result.route == "chat"
-    assert result.affect.tone_hint
-    assert result.affect.emotion.vad.valence > 0
+    assert result.affect.last_update_ts is not None
 
 
 @pytest.mark.asyncio
@@ -96,7 +95,7 @@ async def test_graph_runs_affect_update_before_delegate_branch():
     result = _as_turn_state(await graph.ainvoke(state))
 
     assert result.route == "delegate"
-    assert result.affect.tone_hint
+    assert result.affect.last_update_ts is not None
 
 
 @pytest.mark.asyncio

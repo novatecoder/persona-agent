@@ -49,6 +49,16 @@ def test_casual_speech_style_directive_detected():
     assert directive.display_name is None
 
 
+def test_casual_speech_style_directive_detected_for_friend_like_phrase():
+    """"친구처럼" 패턴도 speech_style 단언(반말투)으로 감지되는지 검증한다(요구 7)."""
+    directive = parse("이제부터 친구처럼 편하게 지내자")
+
+    assert directive is not None
+    assert directive.kind == "identity"
+    assert directive.speech_style is not None
+    assert directive.display_name is None
+
+
 def test_ocean_directive_detected_only_on_explicit_request():
     """"좀 더 활발하게" 명시 요청만 OCEAN 조정 지시로 감지되는지 검증한다."""
     directive = parse("좀 더 활발하게 해줘")

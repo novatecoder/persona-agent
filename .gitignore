@@ -12,3 +12,8 @@ __pycache__/
 # 인덱스(sqlite-vec+FTS5)는 위키 md에서 언제든 재생성 가능한 파생물.
 wiki/
 .index/
+
+# 데모 — 전이 위키(매 실행 재생성, 자체 git) + 원본 녹화 webm(mp4/gif가 산출물)
+demo-assets/demo-wiki/
+demo-assets/demo-wiki-browser/
+demo-assets/rec/*.webm

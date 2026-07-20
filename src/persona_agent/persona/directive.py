@@ -32,7 +32,7 @@ _NAME_TRAILING_SUFFIXES = (
     "야",
 )
 
-_CASUAL_SPEECH_KEYWORDS = ("말 편하게", "편하게 말해", "반말로")
+_CASUAL_SPEECH_KEYWORDS = ("말 편하게", "편하게 말해", "반말로", "친구처럼", "친구같이")
 _POLITE_SPEECH_KEYWORDS = ("존댓말로", "높임말로")
 _CASUAL_SPEECH_STYLE = "편하고 친근한 반말투"
 _POLITE_SPEECH_STYLE = "정중하고 예의바른 존댓말투"

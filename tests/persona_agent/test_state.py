@@ -4,10 +4,10 @@ from persona_agent.state import AffectState, Message, PersonaState, TurnState
 
 
 def test_persona_state_default_values():
-    """PersonaState 기본값이 명세대로 무명·중립 톤인지 검증한다."""
+    """PersonaState 기본값이 명세대로 무명·친근한 톤인지 검증한다(캐릭터 프레임 디폴트 변경)."""
     persona = PersonaState()
     assert persona.display_name == ""
-    assert persona.tone_directive == "중립적이고 담백한 말투로 답한다."
+    assert persona.tone_directive == "친근하고 다정한 말투로 답한다."
 
 
 def test_persona_state_default_identity_fields_are_empty():
@@ -15,7 +15,7 @@ def test_persona_state_default_identity_fields_are_empty():
     persona = PersonaState()
     assert persona.occupation == ""
     assert persona.honorific == ""
-    assert persona.speech_style == "중립적이고 담백한 말투"
+    assert persona.speech_style == "친근하고 다정한 말투"
 
 
 def test_persona_state_ocean_default_is_seed_neutral():
@@ -26,12 +26,6 @@ def test_persona_state_ocean_default_is_seed_neutral():
     assert persona.ocean.extraversion == 0.5
     assert persona.ocean.agreeableness == 0.5
     assert persona.ocean.neuroticism == 0.5
-
-
-def test_affect_state_default_tone_hint_is_empty():
-    """AffectState 기본 tone_hint가 빈 문자열인지 검증한다."""
-    affect = AffectState()
-    assert affect.tone_hint == ""
 
 
 def test_turn_state_defaults():

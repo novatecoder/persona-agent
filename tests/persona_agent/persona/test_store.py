@@ -9,7 +9,7 @@ def test_load_returns_default_when_persona_md_missing(tmp_path):
     persona = load(str(tmp_path))
 
     assert persona.display_name == ""
-    assert persona.tone_directive == "중립적이고 담백한 말투로 답한다."
+    assert persona.tone_directive == "친근하고 다정한 말투로 답한다."
 
 
 def test_apply_directive_persists_display_name_and_survives_reload(tmp_path):

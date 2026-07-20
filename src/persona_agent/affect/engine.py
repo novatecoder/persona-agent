@@ -1,9 +1,11 @@
 """감정 델타 엔진 — 순수 함수.
 
-이벤트 델타 적용(+trait 게인)+클리핑 → emotion·mood 지수 감쇠 → mood 누적(beta) →
+VAD delta 적용(+trait 게인)+클리핑 → emotion·mood 지수 감쇠 → mood 누적(beta) →
 안전 관성(valence 극단 강제 회귀) 순서로 `AffectState`를 갱신한다. LLM을 호출하지
-않는다(결정론 사이드카). `clock`은 결과 상태의 `last_update_ts` 기록용으로만 쓰이며
-계산 자체에는 관여하지 않는다 — 동일 `(affect, event, dt)` 입력은 항상 동일한
+않는다(결정론 사이드카) — delta의 *의미*(감정 반응이 얼마나·어떻게 변하는지)는
+`affect.appraisal`(LLM)이 정하고, 이 모듈은 그 delta를 받아 유효 범위로 클램프·
+적분·시간 감쇠만 한다. `clock`은 결과 상태의 `last_update_ts` 기록용으로만 쓰이며
+계산 자체에는 관여하지 않는다 — 동일 `(affect, delta, dt)` 입력은 항상 동일한
 emotion/mood/streak 결과를 낸다(결정성).
 
 동역학 상수는 전부 명세 제안 초기값(튜닝 대상) — [[tdd]] 결정성 강제 원칙에 따라
@@ -13,7 +15,6 @@ emotion/mood/streak 결과를 낸다(결정성).
 import math
 from collections.abc import Callable
 
-from persona_agent.affect.deltas import EVENT_DELTAS, EventType
 from persona_agent.state import AffectState, EmotionState, MoodState, VADState
 
 MAX_EMOTION = 0.85
@@ -79,13 +80,13 @@ def _trait_gain(trait) -> float:
     return 1.0 + 0.5 * (trait.neuroticism - 0.5)
 
 
-def _apply_event_delta(affect: AffectState, event: EventType) -> VADState:
-    """이벤트 델타를 emotion VAD에 적용하고 클리핑한 결과를 반환한다.
+def _apply_delta(affect: AffectState, delta: VADState) -> VADState:
+    """appraisal이 산출한 VAD delta를 emotion VAD에 적용하고 클리핑한 결과를 반환한다.
 
-    음성(valence<0) 이벤트의 valence 성분에만 trait 게인을 곱한다(명세 예시:
-    "neuroticism↑ → 음성 valence 이벤트 게인↑").
+    음성(valence<0) delta의 valence 성분에만 trait 게인을 곱한다(명세 예시:
+    "neuroticism↑ → 음성 valence 반응 게인↑"). delta는 임의 실수(appraisal LLM
+    산출)라 이벤트 열거형·고정 델타표에 의존하지 않는다.
     """
-    delta = EVENT_DELTAS[event]
     gain = _trait_gain(affect.trait)
     delta_valence = delta.valence * gain if delta.valence < 0 else delta.valence
 
@@ -94,6 +95,19 @@ def _apply_event_delta(affect: AffectState, event: EventType) -> VADState:
         arousal=_clip(affect.emotion.vad.arousal + delta.arousal, MAX_EMOTION),
         dominance=_clip(affect.emotion.vad.dominance + delta.dominance, MAX_EMOTION),
     )
+
+
+def _dominant_label(delta: VADState) -> str:
+    """delta.valence 부호로 이번 턴의 우세 감정 방향을 대략적인 서술 라벨로 반환한다.
+
+    이벤트 열거형을 다시 두지 않기 위한 최소 서술(positive/negative/neutral)이며,
+    입력을 버킷으로 분류하는 taxonomy가 아니라 이미 산출된 수치 delta의 *표현*이다.
+    """
+    if delta.valence > 0.05:
+        return "positive"
+    if delta.valence < -0.05:
+        return "negative"
+    return "neutral"
 
 
 def _decay_vad(
@@ -107,17 +121,18 @@ def _decay_vad(
     )
 
 
-def update(affect: AffectState, event: EventType, dt: float, clock: Clock) -> AffectState:
-    """`affect`를 이벤트·경과시간(`dt`)으로 1회 갱신한 새 `AffectState`를 반환한다.
+def update(affect: AffectState, delta: VADState, dt: float, clock: Clock) -> AffectState:
+    """`affect`를 appraisal이 산출한 VAD `delta`·경과시간(`dt`)으로 1회 갱신한다.
 
-    순서: (1) 이벤트 델타를 trait 게인과 함께 적용 후 클리핑 (2) emotion을
-    half-life 90초로 baseline 감쇠 (3) 감쇠된 emotion 변화분을 beta 비율로 mood에
+    순서: (1) delta를 trait 게인과 함께 적용 후 클리핑 (2) emotion을 축별
+    half-life로 baseline 감쇠 (3) 감쇠된 emotion 변화분을 beta 비율로 mood에
     누적 후 mood를 half-life 12시간으로 baseline 감쇠 (4) valence가
     `LOW_VALENCE_THRESHOLD` 미만으로 `LOW_VALENCE_STREAK_LIMIT`턴 연속 지속되면
     emotion을 강제로 baseline 회귀시키고 streak를 리셋한다(안전 관성). 부수효과
-    없는 순수 함수 — 반환값의 `last_update_ts`만 `clock()`으로 기록한다.
+    없는 순수 함수 — 반환값의 `last_update_ts`만 `clock()`으로 기록한다. delta의
+    *의미*(방향·강도)는 이 함수 바깥(appraisal)에서 이미 정해진 상태로 들어온다.
     """
-    emotion_after_delta = _apply_event_delta(affect, event)
+    emotion_after_delta = _apply_delta(affect, delta)
     decayed_emotion_vad = _decay_vad(
         emotion_after_delta,
         dt,
@@ -150,8 +165,9 @@ def update(affect: AffectState, event: EventType, dt: float, clock: Clock) -> Af
     return AffectState(
         trait=affect.trait,
         mood=MoodState(vad=decayed_mood_vad, label=affect.mood.label),
-        emotion=EmotionState(vad=decayed_emotion_vad, dominant=event.value, intensity=intensity),
-        tone_hint=affect.tone_hint,
+        emotion=EmotionState(
+            vad=decayed_emotion_vad, dominant=_dominant_label(delta), intensity=intensity
+        ),
         low_valence_streak=streak,
         last_update_ts=clock(),
     )

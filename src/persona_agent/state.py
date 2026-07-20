@@ -45,13 +45,13 @@ class PersonaState(BaseModel):
         default="", description="페르소나가 사용자를 부르는 호칭 (온보딩 전 빈 값)"
     )
     speech_style: str = Field(
-        default="중립적이고 담백한 말투", description="페르소나 말투 서술 (사람이 읽는 정본)"
+        default="친근하고 다정한 말투", description="페르소나 말투 서술 (사람이 읽는 정본)"
     )
     ocean: OceanTrait = Field(
         default_factory=OceanTrait, description="OCEAN 성격 특성 (시드 고정, 명시 요청 시만 조정)"
     )
     tone_directive: str = Field(
-        default="중립적이고 담백한 말투로 답한다.",
+        default="친근하고 다정한 말투로 답한다.",
         description="대화 노드가 system 메시지에 주입할 톤 지시문 (speech_style에서 파생)",
     )
 
@@ -82,14 +82,14 @@ class EmotionState(BaseModel):
 class AffectState(BaseModel):
     """감정 상태 — 결정론적 사이드카 엔진(affect 모듈)이 갱신하는 실체.
 
-    trait(OCEAN 시드고정)·mood(장기)·emotion(단기)·tone_hint(톤 매핑 산출)·
-    low_valence_streak(안전 관성 카운터)·last_update_ts(감쇠 dt 계산용)를 담는다.
+    trait(OCEAN 시드고정)·mood(장기)·emotion(단기)·low_valence_streak(안전 관성 카운터)·
+    last_update_ts(감쇠 dt 계산용)를 담는다. 응답측 표현은 `affect.describe.describe()`가
+    이 상태를 읽어 매 턴 자연어로 산출한다(고정 톤 문자열을 상태에 들고 있지 않는다).
     """
 
     trait: OceanTrait = Field(default_factory=OceanTrait, description="OCEAN 성격 특성 (시드 고정)")
     mood: MoodState = Field(default_factory=MoodState, description="장기 기분 상태")
     emotion: EmotionState = Field(default_factory=EmotionState, description="단기 감정 상태")
-    tone_hint: str = Field(default="", description="감정 엔진이 산출한 톤 지시문 (초기값 빈 값)")
     low_valence_streak: int = Field(
         default=0, description="valence 극단(<-0.8) 연속 지속 턴 카운터 (안전 관성)"
     )
@@ -117,5 +117,9 @@ class TurnState(BaseModel):
     )
     delegation_result: dict | None = Field(
         default=None, description="pi 위임 결과 raw dict ({ok, text, events})"
+    )
+    last_appraisal_reason: str = Field(
+        default="",
+        description="직전 턴 appraisal(감정 해석) LLM이 남긴 짧은 한국어 근거 — 디버그·모니터링용",
     )
     response: str = Field(default="", description="사용자에게 보일 최종 응답")

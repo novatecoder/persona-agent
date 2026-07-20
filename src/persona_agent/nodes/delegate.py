@@ -13,9 +13,9 @@ from persona_agent.worker.pi_rpc import delegate as pi_delegate
 _SUCCESS_LEAD_IN = "요청하신 작업, 이렇게 처리했어요."
 _FAILURE_LEAD_IN = "시도는 해봤는데 결과를 만들지 못했어요."
 
-# VA(valence-arousal) 사분면 → 짧은 페르소나 리드인 구절. `persona.tone_directive`·
-# `affect.tone_hint`의 시스템 지시문 원문("...답한다.")을 그대로 사용자 응답에 붙이던
-# P4의 톤 누수를 P5에서 수정 — 지시문 문장 대신 짧은 리드인 구절만 쓴다.
+# VA(valence-arousal) 사분면 → 짧은 페르소나 리드인 구절. `persona.tone_directive`의
+# 시스템 지시문 원문("...답한다.")을 그대로 사용자 응답에 붙이던 P4의 톤 누수를 P5에서
+# 수정 — 지시문 문장 대신 짧은 리드인 구절만 쓴다.
 _QUADRANT_LEAD_IN: dict[tuple[bool, bool], str] = {
     (True, True): "신난 마음으로",
     (True, False): "차분히 다정하게",

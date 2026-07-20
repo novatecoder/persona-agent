@@ -37,6 +37,10 @@ def build_graph(settings: Settings):
         route, confidence, source = await classify(state.user_input, settings)
         return {"route": route, "route_confidence": confidence, "route_source": source}
 
+    async def _affect_update_node(state: TurnState) -> dict:
+        """감정 갱신 노드 — settings를 클로저로 바인딩해 appraisal(LLM)+엔진을 호출한다."""
+        return await affect_update_node(state, settings)
+
     async def _chat_node(state: TurnState) -> dict:
         """대화 노드 — settings를 클로저로 바인딩한다."""
         return await chat_node(state, settings)
@@ -59,7 +63,7 @@ def build_graph(settings: Settings):
 
     graph = StateGraph(TurnState)
     graph.add_node("router", _router_node)
-    graph.add_node("affect_update", affect_update_node)
+    graph.add_node("affect_update", _affect_update_node)
     graph.add_node("chat", _chat_node)
     graph.add_node("retrieve", _retrieve_node)
     graph.add_node("delegate", _delegate_node)

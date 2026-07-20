@@ -5,7 +5,7 @@ import pytest
 import persona_agent.nodes.chat as chat_module
 from persona_agent.config import Settings
 from persona_agent.nodes.chat import chat_node
-from persona_agent.state import AffectState, PersonaState, TurnState
+from persona_agent.state import PersonaState, TurnState
 
 
 @pytest.mark.asyncio
@@ -80,8 +80,8 @@ async def test_chat_node_appends_reference_block_when_retrieved_present(monkeypa
 
 
 @pytest.mark.asyncio
-async def test_chat_node_appends_affect_tone_hint_string_only(monkeypatch):
-    """affect.tone_hint가 있으면 system 메시지에 문자열로 합성되고 수치는 노출되지 않는다."""
+async def test_chat_node_system_message_always_includes_character_frame(monkeypatch):
+    """system 메시지 최상단에 CHARACTER_FRAME이 항상 포함되는지 검증한다(캐릭터 우선 원칙)."""
     captured: dict = {}
 
     async def _fake_llm_chat(messages, settings, timeout_s=60.0):
@@ -91,23 +91,71 @@ async def test_chat_node_appends_affect_tone_hint_string_only(monkeypatch):
     monkeypatch.setattr(chat_module, "llm_chat", _fake_llm_chat)
 
     settings = Settings(app_mode="mock")
-    affect = AffectState(tone_hint="밝고 활기차게, 적극적으로 답한다.")
-    state = TurnState(user_input="안녕", affect=affect)
+    state = TurnState(user_input="안녕")
 
     await chat_node(state, settings)
 
-    assert "밝고 활기차게" in captured["system_content"]
+    assert captured["system_content"].startswith(chat_module.CHARACTER_FRAME)
 
 
 @pytest.mark.asyncio
-async def test_chat_node_omits_tone_hint_when_affect_default():
-    """affect가 디폴트(tone_hint 빈 문자열)면 system 메시지에 추가 톤 문구가 없다."""
+async def test_chat_node_includes_identity_block_when_display_name_set(monkeypatch):
+    """display_name이 설정돼 있으면 1인칭 정체성 블록("너의 이름은 <이름>다")이 포함된다."""
+    captured: dict = {}
+
+    async def _fake_llm_chat(messages, settings, timeout_s=60.0):
+        captured["system_content"] = messages[0].content
+        return "[mock 응답]"
+
+    monkeypatch.setattr(chat_module, "llm_chat", _fake_llm_chat)
+
+    settings = Settings(app_mode="mock")
+    persona = PersonaState(display_name="지아", honorific="자기", occupation="작가")
+    state = TurnState(user_input="너 이름이 뭐야", persona=persona)
+
+    await chat_node(state, settings)
+
+    assert "너의 이름은 지아다." in captured["system_content"]
+    assert "'자기'" in captured["system_content"]
+    assert "작가" in captured["system_content"]
+
+
+@pytest.mark.asyncio
+async def test_chat_node_omits_identity_block_when_persona_unnamed(monkeypatch):
+    """display_name이 비어있으면(무명) 정체성 블록이 system 메시지에 없다."""
+    captured: dict = {}
+
+    async def _fake_llm_chat(messages, settings, timeout_s=60.0):
+        captured["system_content"] = messages[0].content
+        return "[mock 응답]"
+
+    monkeypatch.setattr(chat_module, "llm_chat", _fake_llm_chat)
+
     settings = Settings(app_mode="mock")
     state = TurnState(user_input="안녕")
 
-    result = await chat_node(state, settings)
+    await chat_node(state, settings)
 
-    assert result["response"]
+    assert "너의 이름은" not in captured["system_content"]
+
+
+@pytest.mark.asyncio
+async def test_chat_node_injects_affect_description(monkeypatch):
+    """현재 감정 상태의 describe() 서술이 system 메시지에 주입되는지 검증한다."""
+    captured: dict = {}
+
+    async def _fake_llm_chat(messages, settings, timeout_s=60.0):
+        captured["system_content"] = messages[0].content
+        return "[mock 응답]"
+
+    monkeypatch.setattr(chat_module, "llm_chat", _fake_llm_chat)
+
+    settings = Settings(app_mode="mock")
+    state = TurnState(user_input="안녕")
+
+    await chat_node(state, settings)
+
+    assert "평온한 상태다" in captured["system_content"]
 
 
 @pytest.mark.asyncio

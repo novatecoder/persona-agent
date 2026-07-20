@@ -4,7 +4,7 @@ import pytest
 
 from persona_agent.config import Settings
 from persona_agent.nodes.delegate import delegate_node
-from persona_agent.state import AffectState, TurnState
+from persona_agent.state import TurnState
 
 
 @pytest.mark.asyncio
@@ -26,12 +26,11 @@ async def test_delegate_node_fills_delegation_result_and_response():
 
 @pytest.mark.asyncio
 async def test_delegate_node_report_does_not_leak_tone_directive_sentence():
-    """응답 텍스트에 persona.tone_directive·affect 톤 지시문 원문("...답한다.")이 섞이지
+    """응답 텍스트에 persona.tone_directive 지시문 원문("...답한다.")이 섞이지
     않는지 검증한다 (P4에서 발견된 톤 누수(T9) 수정).
     """
     settings = Settings(app_mode="mock")
     state = TurnState(user_input="코드 짜줘")
-    state.affect = AffectState(tone_hint="밝고 활기차게 답한다.")
 
     result = await delegate_node(state, settings)
 

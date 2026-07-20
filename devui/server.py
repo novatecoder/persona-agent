@@ -1,0 +1,182 @@
+"""테스트 전용 로컬 웹 UI(devui) 서버 — 프로덕션 대상 아님.
+
+카카오톡풍 채팅 화면 옆에 페르소나·감정(VAD) 상태를 실시간으로 관찰하기 위한
+개발용 하네스다. `persona_agent`의 그래프(`build_graph`)를 HTTP로 감싸고, CLI
+(`persona_agent.cli`)와 동일하게 매 턴 `persona`·`affect`·`messages`를 세션에
+이월한다. 1인 로컬 테스트 도구라 세션은 프로세스 전역 단일 슬롯으로 둔다.
+"""
+
+import logging
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+from persona_agent.config import Settings, load_settings
+from persona_agent.graph import build_graph
+from persona_agent.persona import store as persona_store
+from persona_agent.state import AffectState, Message, PersonaState, TurnState
+
+logger = logging.getLogger(__name__)
+
+_INDEX_HTML_PATH = Path(__file__).resolve().parent / "index.html"
+
+
+def _to_turn_state(result: dict | TurnState) -> TurnState:
+    """그래프 실행 결과(dict 또는 TurnState)를 `TurnState`로 정규화한다.
+
+    `persona_agent.cli`의 동명 헬퍼와 동일한 정규화 로직 — 그래프 컴파일 결과가
+    LangGraph 내부 dict 타입으로 오는 경우와 TurnState 인스턴스로 오는 경우를
+    모두 흡수한다.
+    """
+    if isinstance(result, TurnState):
+        return result
+    return TurnState.model_validate(result)
+
+
+class _Session:
+    """1인 로컬 테스트용 프로세스 전역 세션 — persona·affect·messages를 턴 간 이월한다."""
+
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        self.graph = build_graph(settings)
+        self.reset()
+
+    def reset(self) -> None:
+        """세션을 초기 상태로 되돌린다 (persona.md 재로드 + affect 초기화 + 히스토리 비움)."""
+        self.persona: PersonaState = persona_store.load(self.settings.wiki_dir)
+        self.affect: AffectState = AffectState()
+        self.messages: list[Message] = []
+        self.last_appraisal_reason: str = ""
+
+
+class ChatRequest(BaseModel):
+    """`/chat` 요청 바디."""
+
+    message: str = Field(min_length=1, description="사용자 발화 (빈 문자열 금지)")
+
+
+def create_app() -> FastAPI:
+    """devui FastAPI 앱을 생성한다.
+
+    앱 생성 시점에 `load_settings()`로 환경을 읽어 그래프·세션을 1회 구성한다.
+    `APP_MODE`는 프로세스 환경을 그대로 따른다(디폴트 real).
+    """
+    settings = load_settings()
+    session = _Session(settings)
+    app = FastAPI(title="persona-agent devui")
+
+    @app.get("/")
+    async def index() -> FileResponse:
+        """단일 자기완결 HTML 화면(`devui/index.html`)을 서빙한다."""
+        if not _INDEX_HTML_PATH.exists():
+            raise HTTPException(
+                status_code=500, detail="devui/index.html이 존재하지 않습니다."
+            )
+        return FileResponse(_INDEX_HTML_PATH)
+
+    @app.post("/chat")
+    async def chat(body: ChatRequest) -> dict:
+        """사용자 발화 1건을 그래프에 흘려 응답 + 페르소나·감정 스냅샷을 반환한다.
+
+        입력 유효성은 `ChatRequest`(빈 문자열 금지)가 담당한다. 그래프 실행 실패는
+        일관된 에러 형식(`status`·`message`·`detail`)의 500으로 변환한다 — 세션은
+        실패 이전 상태로 보존되어 다음 요청에 영향을 주지 않는다.
+        """
+        state = TurnState(
+            user_input=body.message,
+            messages=session.messages,
+            persona=session.persona,
+            affect=session.affect,
+        )
+        try:
+            result = await session.graph.ainvoke(state)
+        except Exception as exc:  # noqa: BLE001 - 그래프 내부 예외를 일관 에러 응답으로 변환
+            logger.exception("devui 그래프 실행 중 오류 발생")
+            raise HTTPException(
+                status_code=500,
+                detail={
+                    "status": "error",
+                    "message": "그래프 실행 중 오류가 발생했습니다.",
+                    "detail": str(exc),
+                },
+            ) from exc
+
+        turn_state = _to_turn_state(result)
+        session.messages = turn_state.messages
+        session.persona = turn_state.persona
+        session.affect = turn_state.affect
+        session.last_appraisal_reason = turn_state.last_appraisal_reason
+
+        return _snapshot(turn_state)
+
+    @app.post("/reset")
+    async def reset() -> dict:
+        """세션을 초기화하고 초기 페르소나·감정 스냅샷을 반환한다."""
+        session.reset()
+        return {
+            "persona": _persona_payload(session.persona),
+            "affect": _affect_payload(session.affect, session.last_appraisal_reason),
+        }
+
+    return app
+
+
+def _persona_payload(persona: PersonaState) -> dict:
+    """`PersonaState`를 devui 응답 payload 형태로 변환한다."""
+    return {
+        "display_name": persona.display_name or "무명",
+        "occupation": persona.occupation,
+        "honorific": persona.honorific,
+        "speech_style": persona.speech_style,
+        "ocean": {
+            "openness": persona.ocean.openness,
+            "conscientiousness": persona.ocean.conscientiousness,
+            "extraversion": persona.ocean.extraversion,
+            "agreeableness": persona.ocean.agreeableness,
+            "neuroticism": persona.ocean.neuroticism,
+        },
+    }
+
+
+def _affect_payload(affect: AffectState, appraisal_reason: str) -> dict:
+    """`AffectState`를 devui 응답 payload 형태로 변환한다."""
+    return {
+        "emotion": {
+            "valence": affect.emotion.vad.valence,
+            "arousal": affect.emotion.vad.arousal,
+            "dominance": affect.emotion.vad.dominance,
+            "dominant": affect.emotion.dominant,
+            "intensity": affect.emotion.intensity,
+        },
+        "mood": {
+            "valence": affect.mood.vad.valence,
+            "arousal": affect.mood.vad.arousal,
+            "dominance": affect.mood.vad.dominance,
+            "label": affect.mood.label,
+        },
+        "low_valence_streak": affect.low_valence_streak,
+        "appraisal_reason": appraisal_reason,
+    }
+
+
+def _snapshot(turn_state: TurnState) -> dict:
+    """`/chat` 응답 payload를 조립한다."""
+    return {
+        "response": turn_state.response,
+        "persona": _persona_payload(turn_state.persona),
+        "affect": _affect_payload(turn_state.affect, turn_state.last_appraisal_reason),
+    }
+
+
+app = create_app()
+
+
+if __name__ == "__main__":
+    import os
+
+    import uvicorn
+
+    port = int(os.environ.get("DEVUI_PORT", "8800"))
+    uvicorn.run(app, host="127.0.0.1", port=port)
