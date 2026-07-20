@@ -38,7 +38,9 @@ async def persona_update_node(state: TurnState, settings: Settings) -> dict:
         response = _NO_DIRECTIVE_RESPONSE
         updated_persona = state.persona
     else:
-        updated_persona = persona_store.apply_directive(settings.wiki_dir, parsed)
+        updated_persona = persona_store.apply_directive(
+            settings.wiki_dir, parsed, index_db=settings.index_db
+        )
         response = _confirmation_message(parsed)
 
     user_message = Message(role="user", content=state.user_input)

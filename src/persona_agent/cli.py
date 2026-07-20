@@ -2,10 +2,12 @@
 
 import asyncio
 import logging
+import time
 
 from persona_agent.config import load_settings
 from persona_agent.graph import build_graph
 from persona_agent.persona import store as persona_store
+from persona_agent.session import persist as session_persist
 from persona_agent.state import AffectState, Message, TurnState
 
 logger = logging.getLogger(__name__)
@@ -28,8 +30,16 @@ async def main() -> None:
     # 시작 시 저장된 페르소나를 로드한다(persona.md 없으면 무명·중립 디폴트).
     # 재기동 후에도 정체성이 유지되는 지점.
     persona = persona_store.load(settings.wiki_dir)
-    affect = AffectState()
-    messages: list[Message] = []
+    # 저장된 세션(감정·대화)이 있으면 경과시간만큼 감쇠 적용해 복원한다.
+    # 없으면(최초 실행) 디폴트 중립 상태 + 빈 히스토리로 시작한다.
+    restored = session_persist.load_session(settings.session_path, now=time.time())
+    affect: AffectState
+    messages: list[Message]
+    if restored is not None:
+        affect, messages = restored
+    else:
+        affect = AffectState()
+        messages = []
 
     print(f"persona-agent 대화 루프 시작 (APP_MODE={settings.app_mode}). 종료: {QUIT_COMMAND}")
     while True:
@@ -37,9 +47,11 @@ async def main() -> None:
             user_input = input("> ")
         except (EOFError, KeyboardInterrupt):
             print()
+            session_persist.save_session(settings.session_path, affect, messages)
             break
 
         if user_input.strip() == QUIT_COMMAND:
+            session_persist.save_session(settings.session_path, affect, messages)
             break
         if not user_input.strip():
             continue
@@ -63,6 +75,7 @@ async def main() -> None:
         messages = turn_state.messages
         persona = turn_state.persona
         affect = turn_state.affect
+        session_persist.save_session(settings.session_path, affect, messages)
         print(turn_state.response)
 
 

@@ -32,7 +32,25 @@ class Settings:
     llm_model: str = "exaone-3.5-7.8b-awq"
     route_confidence_threshold: float = 0.5
     wiki_dir: str = "wiki"
-    index_db: str = "wiki/.index/wiki.db"
+    index_db: str | None = None
+    session_path: str | None = None
+
+    def __post_init__(self) -> None:
+        """`index_db`·`session_path`가 명시되지 않으면 `wiki_dir`에서 파생한다.
+
+        직접 생성(`Settings(wiki_dir=...)`) 시에도 인덱스·세션 경로가 위키 경로를 따라가게
+        해, 위키만 격리하고 인덱스는 기본 리터럴(실 레포 경로)로 새는 함정을 막는다
+        (`load_settings`의 파생 규칙과 동일). 명시 전달 시엔 그 값을 그대로 존중한다.
+        frozen dataclass라 `object.__setattr__`로 채운다.
+        """
+        if self.index_db is None:
+            object.__setattr__(
+                self, "index_db", str(Path(self.wiki_dir) / ".index" / "wiki.db")
+            )
+        if self.session_path is None:
+            object.__setattr__(
+                self, "session_path", str(Path(self.wiki_dir) / ".session" / "session.json")
+            )
 
     @property
     def is_mock(self) -> bool:
@@ -45,7 +63,8 @@ def load_settings() -> Settings:
 
     `APP_MODE`(mock|real, 디폴트 real) · `PERSONA_LLM_BASE_URL` · `PERSONA_LLM_MODEL` ·
     `ROUTE_CONFIDENCE_THRESHOLD` · `PERSONA_WIKI_DIR`(디폴트 `<레포 루트>/wiki`) ·
-    `PERSONA_INDEX_DB`(디폴트 `<위키 루트>/.index/wiki.db`)를 읽는다.
+    `PERSONA_INDEX_DB`(디폴트 `<위키 루트>/.index/wiki.db`) ·
+    `PERSONA_SESSION_PATH`(디폴트 `<위키 루트>/.session/session.json`)를 읽는다.
     값이 없으면 기본값을 사용한다.
     """
     app_mode = os.environ.get("APP_MODE", "real")
@@ -54,6 +73,9 @@ def load_settings() -> Settings:
     wiki_dir = os.environ.get("PERSONA_WIKI_DIR", _default_wiki_dir())
     index_db = os.environ.get(
         "PERSONA_INDEX_DB", str(Path(wiki_dir) / ".index" / "wiki.db")
+    )
+    session_path = os.environ.get(
+        "PERSONA_SESSION_PATH", str(Path(wiki_dir) / ".session" / "session.json")
     )
     return Settings(
         app_mode=app_mode,  # type: ignore[arg-type]
@@ -64,4 +86,5 @@ def load_settings() -> Settings:
         ),
         wiki_dir=wiki_dir,
         index_db=index_db,
+        session_path=session_path,
     )

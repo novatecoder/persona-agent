@@ -17,3 +17,6 @@ wiki/
 demo-assets/demo-wiki/
 demo-assets/demo-wiki-browser/
 demo-assets/rec/*.webm
+
+# Claude 하네스 에이전트 메모리 — 코드 레포에 두지 않음(정본은 워크스페이스 하네스)
+.claude/

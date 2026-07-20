@@ -2,9 +2,15 @@
 
 import subprocess
 
+from persona_agent.memory.indexer import connect
 from persona_agent.memory.memory_writer import write
 from persona_agent.memory.proposal import MemoryProposal
 from persona_agent.memory.wiki_store import read_document
+
+
+def _stub_embed_fn(texts: list[str]) -> list[list[float]]:
+    """실 BGE-M3 로드를 회피하는 결정론 stub."""
+    return [[float(len(text)), 0.0, 0.0, 0.0] for text in texts]
 
 
 def _make_proposal(**overrides) -> MemoryProposal:
@@ -111,3 +117,64 @@ def test_write_updates_existing_document(tmp_path):
     doc = read_document(wiki_dir, "memory", second.doc_id)
     assert doc is not None
     assert doc.body == "갱신된 본문"
+
+
+def test_write_indexes_document_when_index_db_provided(tmp_path):
+    """`index_db`를 지정하면 write 직후 해당 문서 청크가 인덱스에 즉시 반영된다."""
+    wiki_dir = tmp_path / "wiki"
+    index_db = tmp_path / "index" / "wiki.db"
+
+    result = write(
+        _make_proposal(), wiki_dir=str(wiki_dir), index_db=str(index_db), embed_fn=_stub_embed_fn
+    )
+
+    assert result.ok is True
+    db = connect(index_db)
+    try:
+        meta_rows = db.execute(
+            "SELECT source_id FROM chunk_meta WHERE source_id = ?", (result.doc_id,)
+        ).fetchall()
+    finally:
+        db.close()
+    assert len(meta_rows) == 1
+
+
+def test_write_skips_indexing_when_index_db_not_provided(tmp_path):
+    """`index_db` 미지정 시 인덱스 DB 파일이 생성되지 않는다(하위호환)."""
+    wiki_dir = tmp_path / "wiki"
+    index_db = tmp_path / "index" / "wiki.db"
+
+    result = write(_make_proposal(), wiki_dir=str(wiki_dir))
+
+    assert result.ok is True
+    assert not index_db.exists()
+
+
+def test_write_reindexes_updated_document_without_duplicating_chunks(tmp_path):
+    """동일 문서를 갱신 write하면 인덱스도 중복 없이 최신 본문으로 갱신된다."""
+    wiki_dir = tmp_path / "wiki"
+    index_db = tmp_path / "index" / "wiki.db"
+
+    first = write(
+        _make_proposal(body="첫 버전 본문"),
+        wiki_dir=str(wiki_dir),
+        index_db=str(index_db),
+        embed_fn=_stub_embed_fn,
+    )
+    second = write(
+        _make_proposal(body="갱신된 본문", source_turn="turn-8"),
+        wiki_dir=str(wiki_dir),
+        index_db=str(index_db),
+        embed_fn=_stub_embed_fn,
+    )
+
+    assert second.doc_id == first.doc_id
+    db = connect(index_db)
+    try:
+        meta_rows = db.execute(
+            "SELECT text FROM chunk_meta WHERE source_id = ?", (first.doc_id,)
+        ).fetchall()
+    finally:
+        db.close()
+    assert len(meta_rows) == 1
+    assert meta_rows[0][0] == "갱신된 본문"

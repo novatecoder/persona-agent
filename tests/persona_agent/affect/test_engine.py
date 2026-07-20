@@ -11,9 +11,10 @@ from persona_agent.affect.engine import (
     BASELINE_VALENCE,
     EMOTION_VALENCE_HALF_LIFE_S,
     MAX_EMOTION,
+    decay,
     update,
 )
-from persona_agent.state import AffectState, EmotionState, VADState
+from persona_agent.state import AffectState, EmotionState, MoodState, VADState
 
 _PRAISE_DELTA = VADState(valence=0.35, arousal=0.20, dominance=0.15)
 _ZERO_DELTA = VADState()
@@ -132,6 +133,71 @@ def test_dominant_label_reflects_delta_valence_sign():
     assert positive.emotion.dominant == "positive"
     assert negative.emotion.dominant == "negative"
     assert neutral.emotion.dominant == "neutral"
+
+
+def test_decay_is_deterministic_for_same_inputs():
+    """동일 (affect, dt) 입력을 두 번 실행하면 완전히 동일한 결과가 나온다(세션 복원 결정성)."""
+    affect = AffectState(
+        emotion=EmotionState(vad=VADState(valence=-0.8, arousal=0.6, dominance=0.1))
+    )
+    clock = lambda: 500.0  # noqa: E731
+
+    result_1 = decay(affect, dt=120.0, clock=clock)
+    result_2 = decay(affect, dt=120.0, clock=clock)
+
+    assert result_1.emotion.vad == result_2.emotion.vad
+    assert result_1.mood.vad == result_2.mood.vad
+    assert result_1.last_update_ts == result_2.last_update_ts
+
+
+def test_decay_converges_emotion_toward_baseline_with_large_dt():
+    """큰 dt로 decay하면 emotion VAD가 baseline에 수렴한다(재시작 후 경과시간 복원)."""
+    affect = AffectState(
+        emotion=EmotionState(vad=VADState(valence=-0.8, arousal=0.6, dominance=0.1))
+    )
+
+    result = decay(affect, dt=EMOTION_VALENCE_HALF_LIFE_S * 20, clock=lambda: 0.0)
+
+    assert result.emotion.vad.valence == pytest.approx(BASELINE_VALENCE, abs=1e-3)
+    assert result.emotion.vad.arousal == pytest.approx(BASELINE_AROUSAL, abs=1e-3)
+
+
+def test_decay_with_zero_dt_is_noop_on_values():
+    """dt=0이면 emotion·mood VAD가 그대로 유지된다(감쇠 없음)."""
+    affect = AffectState(
+        emotion=EmotionState(vad=VADState(valence=-0.5, arousal=0.4, dominance=0.2)),
+        mood=MoodState(vad=VADState(valence=0.1, arousal=0.0, dominance=0.0)),
+    )
+
+    result = decay(affect, dt=0.0, clock=lambda: 0.0)
+
+    assert result.emotion.vad.valence == pytest.approx(-0.5)
+    assert result.emotion.vad.arousal == pytest.approx(0.4)
+    assert result.mood.vad.valence == pytest.approx(0.1)
+
+
+def test_decay_preserves_trait_label_and_streak_without_mutating_events():
+    """decay는 이벤트성 부작용(mood 누적·안전 관성 갱신) 없이 trait·label·streak를 보존한다."""
+    affect = AffectState(
+        emotion=EmotionState(vad=VADState(valence=-0.9, arousal=0.1, dominance=0.0)),
+        mood=MoodState(label="삐짐"),
+        low_valence_streak=2,
+    )
+
+    result = decay(affect, dt=10.0, clock=lambda: 1.0)
+
+    assert result.trait == affect.trait
+    assert result.mood.label == "삐짐"
+    assert result.low_valence_streak == 2
+
+
+def test_decay_updates_last_update_ts_via_clock():
+    """decay 결과의 last_update_ts는 주입된 clock() 값으로 기록된다."""
+    affect = AffectState()
+
+    result = decay(affect, dt=5.0, clock=lambda: 999.5)
+
+    assert result.last_update_ts == 999.5
 
 
 def test_engine_module_does_not_import_llm():

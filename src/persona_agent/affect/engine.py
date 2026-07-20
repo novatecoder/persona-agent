@@ -171,3 +171,36 @@ def update(affect: AffectState, delta: VADState, dt: float, clock: Clock) -> Aff
         low_valence_streak=streak,
         last_update_ts=clock(),
     )
+
+
+def decay(affect: AffectState, dt: float, clock: Clock) -> AffectState:
+    """delta 없이 경과시간 `dt`만큼 emotion·mood를 baseline으로 감쇠시킨 상태를 반환한다.
+
+    세션 복원(재시작) 전용 헬퍼 — `update()`와 달리 VAD delta 적용·mood 누적(beta)·
+    안전 관성(low_valence_streak) 갱신 같은 이벤트성 부작용이 전혀 없고, 순수하게
+    "시간만 흘렀을 때 감정이 얼마나 가라앉는지"만 계산한다. trait·mood.label·
+    emotion.dominant·low_valence_streak는 그대로 보존한다. intensity는 감쇠된
+    emotion VAD로 재계산한다. `dt<=0`이면 `_decay_to_baseline`이 현재값을 그대로
+    반환하므로 사실상 no-op이다. 반환값의 `last_update_ts`는 `clock()`으로 갱신한다.
+    """
+    decayed_emotion_vad = _decay_vad(
+        affect.emotion.vad,
+        dt,
+        EMOTION_VALENCE_HALF_LIFE_S,
+        EMOTION_AROUSAL_HALF_LIFE_S,
+        EMOTION_DOMINANCE_HALF_LIFE_S,
+    )
+    decayed_mood_vad = _decay_vad(
+        affect.mood.vad, dt, MOOD_HALF_LIFE_S, MOOD_HALF_LIFE_S, MOOD_HALF_LIFE_S
+    )
+    intensity = min(1.0, math.sqrt(decayed_emotion_vad.valence**2 + decayed_emotion_vad.arousal**2))
+
+    return AffectState(
+        trait=affect.trait,
+        mood=MoodState(vad=decayed_mood_vad, label=affect.mood.label),
+        emotion=EmotionState(
+            vad=decayed_emotion_vad, dominant=affect.emotion.dominant, intensity=intensity
+        ),
+        low_valence_streak=affect.low_valence_streak,
+        last_update_ts=clock(),
+    )

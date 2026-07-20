@@ -8,6 +8,7 @@ key:value 블록 + 서술 텍스트로 인코딩한다.
 """
 
 from persona_agent.memory import memory_writer, wiki_store
+from persona_agent.memory.indexer import EmbedFn
 from persona_agent.memory.proposal import MemoryProposal
 from persona_agent.persona.directive import PersonaDirective
 from persona_agent.state import OceanTrait, PersonaState
@@ -78,13 +79,23 @@ def load(wiki_dir: str) -> PersonaState:
     return _parse_body(doc.body)
 
 
-def apply_directive(wiki_dir: str, directive: PersonaDirective) -> PersonaState:
+def apply_directive(
+    wiki_dir: str,
+    directive: PersonaDirective,
+    *,
+    index_db: str | None = None,
+    embed_fn: EmbedFn | None = None,
+) -> PersonaState:
     """directive를 현재 persona에 병합해 기억 파이프라인으로 저장하고 갱신된 상태를 반환한다.
 
     OCEAN은 `directive.kind == "ocean"`(사용자 명시 요청)일 때만 조정하고, 조정값은
     `[0,1]`로 클리핑한다. `ocean_value`(절대값 직접 지정)가 있으면 그 값을 그대로
     클리핑해 적용하고, 없으면 `ocean_delta`(상대 조정)를 현재값에 더해 클리핑한다.
     `speech_style`이 바뀌면 `tone_directive`도 함께 재계산한다.
+
+    `index_db`를 지정하면 `memory_writer.write()`가 persona.md를 증분 인덱싱해,
+    직후 질의부터 갱신된 정체성이 회상 가능하게 한다(`None`이면 인덱싱 생략 —
+    하위호환).
     """
     current = load(wiki_dir)
     updates: dict = {}
@@ -115,5 +126,5 @@ def apply_directive(wiki_dir: str, directive: PersonaDirective) -> PersonaState:
         body=_serialize_body(updated),
         source_turn=f"persona_directive: {directive.raw_text}",
     )
-    memory_writer.write(proposal, wiki_dir)
+    memory_writer.write(proposal, wiki_dir, index_db=index_db, embed_fn=embed_fn)
     return updated

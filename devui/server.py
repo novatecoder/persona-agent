@@ -7,6 +7,7 @@
 """
 
 import logging
+import time
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -18,6 +19,7 @@ from persona_agent.config import Settings, load_settings
 from persona_agent.graph import build_graph
 from persona_agent.persona import store as persona_store
 from persona_agent.persona.directive import PersonaDirective
+from persona_agent.session import persist as session_persist
 from persona_agent.state import AffectState, Message, PersonaState, TurnState
 
 _OCEAN_TRAITS = (
@@ -51,14 +53,38 @@ class _Session:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.graph = build_graph(settings)
-        self.reset()
-
-    def reset(self) -> None:
-        """세션을 초기 상태로 되돌린다 (persona.md 재로드 + affect 초기화 + 히스토리 비움)."""
         self.persona: PersonaState = persona_store.load(self.settings.wiki_dir)
         self.affect: AffectState = AffectState()
         self.messages: list[Message] = []
         self.last_appraisal_reason: str = ""
+        self._restore_from_disk()
+
+    def _restore_from_disk(self) -> None:
+        """저장된 세션 파일이 있으면 경과시간만큼 감쇠 적용해 감정·대화를 복원한다.
+
+        프로세스 시작(`__init__`) 전용 — persona.md는 이미 로드된 상태를 유지하고
+        affect·messages만 덮어쓴다. 저장 파일이 없으면(최초 실행) 디폴트 상태를
+        그대로 둔다.
+        """
+        restored = session_persist.load_session(self.settings.session_path, now=time.time())
+        if restored is not None:
+            self.affect, self.messages = restored
+
+    def save(self) -> None:
+        """현재 affect·messages를 세션 파일에 저장한다."""
+        session_persist.save_session(self.settings.session_path, self.affect, self.messages)
+
+    def reset(self) -> None:
+        """세션을 초기 상태로 되돌린다 (persona.md 재로드 + affect 초기화 + 히스토리 비움).
+
+        명시적 초기화 요청이므로 저장된 세션 파일도 즉시 초기 상태로 덮어써,
+        다음 프로세스 재시작이 리셋 이전의 감정을 되살리지 않게 한다.
+        """
+        self.persona = persona_store.load(self.settings.wiki_dir)
+        self.affect = AffectState()
+        self.messages = []
+        self.last_appraisal_reason = ""
+        self.save()
 
 
 class ChatRequest(BaseModel):
@@ -130,6 +156,7 @@ def create_app() -> FastAPI:
         session.persona = turn_state.persona
         session.affect = turn_state.affect
         session.last_appraisal_reason = turn_state.last_appraisal_reason
+        session.save()
 
         return _snapshot(turn_state)
 

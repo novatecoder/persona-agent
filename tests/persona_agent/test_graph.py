@@ -44,9 +44,13 @@ async def test_graph_delegate_route_completes_with_delegation_result():
 
 
 @pytest.mark.asyncio
-async def test_graph_retrieve_route_falls_through_to_chat_response():
-    """retrieve 신호 입력이 retrieve→chat 폴스루로 완주해 response를 만드는지 검증한다."""
-    settings = Settings(app_mode="mock")
+async def test_graph_retrieve_route_falls_through_to_chat_response(tmp_path):
+    """retrieve 신호 입력이 retrieve→chat 폴스루로 완주해 response를 만드는지 검증한다.
+
+    빈 위키(tmp_path)로 격리해 인덱스가 없는 상태를 보장한다 — 실 레포 인덱스를
+    공유하면 다른 테스트가 남긴 문서를 회상해 격리가 깨진다.
+    """
+    settings = Settings(app_mode="mock", wiki_dir=str(tmp_path))
     graph = build_graph(settings)
 
     state = TurnState(user_input="저번에 얘기한 거 기억나?")
@@ -99,8 +103,17 @@ async def test_graph_runs_affect_update_before_delegate_branch():
 
 
 @pytest.mark.asyncio
-async def test_graph_persona_route_completes_and_persists(tmp_path):
-    """persona 신호 입력이 persona 경로로 완주해 memory/persona.md에 반영되는지 검증한다."""
+async def test_graph_persona_route_completes_and_persists(tmp_path, monkeypatch):
+    """persona 신호 입력이 persona 경로로 완주해 memory/persona.md에 반영되는지 검증한다.
+
+    persona write는 증분 인덱싱을 트리거하므로, 실 BGE-M3 로드를 피하려 결정론 stub
+    임베더를 주입한다(인덱스도 tmp_path 하위로 격리됨 — Settings가 wiki_dir에서 파생).
+    """
+    from persona_agent.memory import indexer as indexer_module
+
+    monkeypatch.setattr(
+        indexer_module, "default_embedder", lambda: (lambda texts: [[0.1] * 8 for _ in texts])
+    )
     settings = Settings(app_mode="mock", wiki_dir=str(tmp_path))
     graph = build_graph(settings)
 
