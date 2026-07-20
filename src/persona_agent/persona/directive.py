@@ -11,28 +11,36 @@ from pydantic import BaseModel, Field
 
 DirectiveKind = Literal["identity", "ocean"]
 
-# 페르소나 이름 지정 트리거 — (트리거, 네이밍 접미어 필수 여부, 제외 접두어).
+# 페르소나 이름 지정 트리거 — (트리거, 네이밍 접미어 필수 여부, 주어 게이트 적용 여부).
 # "너는 "·"너를 "·"너 "는 형용사·비유("너는 진짜 사람 같아")와 모호하므로 네이밍 접미어
 # ("야"·"라고 불러" 등)가 실제로 붙었을 때만 이름 단언으로 인정한다. "네 이름은 "·
 # "네 이름 "은 그 자체로 네이밍 의도가 명시적이라 접미어를 요구하지 않는다.
-# "이름은 "은 "내 이름은 "·"제 이름은 "(사용자 자기소개, 호칭 지정)과 형태가 겹치므로
-# 제외 접두어로 자기소개 문맥을 걸러낸다.
-_DISPLAY_NAME_TRIGGERS: tuple[tuple[str, bool, tuple[str, ...]], ...] = (
-    ("너는 ", True, ()),
-    ("너를 ", True, ()),
-    ("너 ", True, ()),
-    ("네 이름은 ", False, ()),
-    ("네 이름 ", False, ()),
-    ("앞으로 ", True, ()),
-    ("이름을 ", True, ()),
-    ("이름은 ", True, ("내 ", "제 ")),
+# "이름은 "은 "너 이름은 "·"네 이름은 "·"당신 이름은 "(캐릭터 지칭)·"이름은 "(주어 생략,
+# 캐릭터에게 직접 말 거는 것) 모두와 형태가 겹치는 한편, "내 이름은 "·"제 이름은 "(사용자
+# 자기소개)·"동생 이름은 "·"친구 이름은 "(제3자 지칭) 과도 겹친다. 이 트리거만 주어 게이트
+# (`_is_allowed_subject`)를 걸어 직전 주어가 캐릭터 지칭(너/네/당신) 또는 주어 생략일 때만
+# 인정하고, 사용자 자기소개·제3자 지칭은 걸러낸다(제3자는 directive 자체가 아님 — None).
+_DISPLAY_NAME_TRIGGERS: tuple[tuple[str, bool, bool], ...] = (
+    ("너는 ", True, False),
+    ("너를 ", True, False),
+    ("너 ", True, False),
+    ("네 이름은 ", False, False),
+    ("네 이름 ", False, False),
+    ("앞으로 ", True, False),
+    ("이름을 ", True, False),
+    ("이름은 ", True, True),
 )
-# 사용자 호칭 트리거 — 동일 규칙 ("내 이름은 "은 명시적, "나를 "·"날 "은 접미어 필수)
-_HONORIFIC_TRIGGERS: tuple[tuple[str, bool, tuple[str, ...]], ...] = (
-    ("내 이름은 ", False, ()),
-    ("나를 ", True, ()),
-    ("날 ", True, ()),
+# 사용자 호칭 트리거 — 동일 규칙 ("내 이름은 "은 명시적, "나를 "·"날 "은 접미어 필수).
+# 자기소개 트리거라 제3자·캐릭터 지칭과 겹치지 않으므로 주어 게이트 불필요.
+_HONORIFIC_TRIGGERS: tuple[tuple[str, bool, bool], ...] = (
+    ("내 이름은 ", False, False),
+    ("나를 ", True, False),
+    ("날 ", True, False),
 )
+# "이름은 " 주어 게이트 허용 목록 — 캐릭터를 직접 지칭하는 주어(너/네/당신) 또는 주어
+# 생략(bare, 캐릭터에게 말 거는 것으로 간주)만 display_name 단언으로 인정한다.
+# "내"·"제"(사용자 자기소개)나 "동생"·"친구" 등 제3자 지칭 주어는 여기 없으므로 걸러진다.
+_ALLOWED_NAME_SUBJECTS = frozenset({"", "너", "네", "당신"})
 # 이름 추출 후 제거할 문말 조사/어미 (긴 것부터 매칭되도록 순서 유지)
 _NAME_TRAILING_SUFFIXES = (
     "이라고 불러줘",
@@ -128,35 +136,45 @@ def _is_name_like(candidate: str) -> bool:
     return bool(candidate) and " " not in candidate and len(candidate) <= 20
 
 
-def _has_excluded_prefix(text: str, idx: int, excluded_prefixes: tuple[str, ...]) -> bool:
-    """트리거 발견 위치 직전 문맥이 제외 접두어(자기소개 주어 등)로 끝나는지 검사한다."""
-    prefix = text[:idx]
-    return any(prefix.endswith(excluded) for excluded in excluded_prefixes)
+def _is_allowed_subject(text: str, idx: int) -> bool:
+    """트리거 발견 위치 직전의 주어 낱말이 `_ALLOWED_NAME_SUBJECTS`에 속하는지 검사한다.
+
+    직전 문맥을 공백 기준으로 잘라 마지막 낱말을 주어로 본다 — 문맥이 비어 있으면
+    (트리거가 문두, 즉 주어 생략) 빈 문자열로 취급한다("이름은 나비야"). "너 이름은
+    나비야"는 주어 "너", "내 동생 이름은 민수야"는 주어 "동생"이 추출된다.
+    """
+    prefix = text[:idx].rstrip()
+    subject = prefix.split()[-1] if prefix else ""
+    return subject in _ALLOWED_NAME_SUBJECTS
 
 
 def _extract_after_trigger(
-    text: str, triggers: tuple[tuple[str, bool, tuple[str, ...]], ...]
+    text: str, triggers: tuple[tuple[str, bool, bool], ...]
 ) -> str | None:
     """트리거 뒤 이름 후보를 추출한다.
 
     `require_suffix`가 참인 트리거("너는 " 등)는 네이밍 접미어가 실제로 제거됐을 때만
     인정한다 — "너는 진짜 사람 같아"처럼 접미어 없는 서술문을 이름 단언으로 오인하지
-    않기 위함. `excluded_prefixes`가 있는 트리거("이름은 " 등)는 직전 문맥이 자기소개
-    주어("내 "·"제 ")로 끝나면 건너뛰고 다음 트리거를 시도한다(호칭 지정과의 오분류
-    방지). 후보는 이름다운 형태(`_is_name_like`)여야 한다. 매칭 없으면 None.
+    않기 위함. `subject_gate`가 참인 트리거("이름은 ")는 직전 주어가 캐릭터 지칭
+    (너/네/당신) 또는 생략(bare)일 때만 인정한다 — "내 이름은"(자기소개)·"동생 이름은"
+    (제3자 지칭)은 걸러진다(`_is_allowed_subject`). 어느 조건이든 실패하면 이 트리거는
+    건너뛰고 **다음 트리거를 계속 시도한다** — "너 이름은 나비야"처럼 앞선 트리거
+    ("너 ")가 먼저 매칭되지만 후보가 무효(공백 포함)인 경우, 뒤의 "이름은 " 트리거가
+    같은 문장에서 재시도되어야 하기 때문이다. 후보는 이름다운 형태(`_is_name_like`)여야
+    한다. 어느 트리거도 유효한 후보를 내지 못하면 None.
     """
-    for trigger, require_suffix, excluded_prefixes in triggers:
+    for trigger, require_suffix, subject_gate in triggers:
         if trigger not in text:
             continue
         idx = text.index(trigger)
-        if excluded_prefixes and _has_excluded_prefix(text, idx, excluded_prefixes):
+        if subject_gate and not _is_allowed_subject(text, idx):
             continue
         remainder = text[idx + len(trigger) :].strip()
         stripped, was_stripped = _strip_trailing_suffix(remainder)
         if require_suffix and not was_stripped:
-            return None
+            continue
         if not _is_name_like(stripped):
-            return None
+            continue
         return stripped
     return None
 

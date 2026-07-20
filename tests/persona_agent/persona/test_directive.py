@@ -216,6 +216,48 @@ def test_ocean_direction_high_directive_detected():
     assert directive.ocean_value is None
 
 
+def test_second_person_full_name_trigger_detected():
+    """"너 이름은 X야" 패턴이 display_name 단언으로 감지되는지 검증한다 (P8-A1 정교화)."""
+    directive = parse("너 이름은 지아야")
+
+    assert directive is not None
+    assert directive.kind == "identity"
+    assert directive.display_name == "지아"
+
+
+def test_polite_second_person_name_trigger_detected():
+    """"당신 이름은 X야" 패턴이 display_name 단언으로 감지되는지 검증한다."""
+    directive = parse("당신 이름은 나비야")
+
+    assert directive is not None
+    assert directive.kind == "identity"
+    assert directive.display_name == "나비"
+
+
+def test_casual_second_person_name_trigger_still_detected():
+    """"네 이름은 X야"(축약 2인칭) 패턴이 여전히 display_name 단언으로 감지되는지 검증한다."""
+    directive = parse("네 이름은 루나야")
+
+    assert directive is not None
+    assert directive.kind == "identity"
+    assert directive.display_name == "루나"
+
+
+def test_sibling_name_mention_not_parsed_as_directive():
+    """"내 동생 이름은 X야"(제3자 지칭)가 directive로 오인되지 않는지 검증한다."""
+    assert parse("내 동생 이름은 민수야") is None
+
+
+def test_friend_name_mention_not_parsed_as_directive():
+    """"내 친구 이름은 X야"(제3자 지칭)가 directive로 오인되지 않는지 검증한다."""
+    assert parse("내 친구 이름은 철수야") is None
+
+
+def test_bare_third_party_name_mention_not_parsed_as_directive():
+    """"동생 이름은 X야"(주어 있는 제3자 지칭)가 directive로 오인되지 않는지 검증한다."""
+    assert parse("동생 이름은 민수야") is None
+
+
 def test_ocean_direction_low_directive_detected():
     """"<특성명> 낮게" 방향 직접 지정이 하향 delta로 환산되는지 검증한다."""
     directive = parse("외향성 낮게 해줘")
